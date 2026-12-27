@@ -1,0 +1,72 @@
+<?if $(var.Version) = "" ?>
+  <?define Version = "1.0.0.0" ?>
+<?endif ?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Jellyfin Client"
+           Manufacturer="Jellyfin Client Local"
+           Version="$(var.Version)"
+           UpgradeCode="E4F2C8B1-7D3A-4E69-9A55-2F8C1D0B64A7"
+           Scope="perMachine"
+           Language="1034"
+           Codepage="1252">
+
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más reciente de [ProductName] instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon.ico" SourceFile="..\src\JellyfinClient\Assets\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://jellyfin.org" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Jellyfin Client" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppStartMenuFolder" Name="Jellyfin Client" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="ProductFiles" Directory="INSTALLFOLDER">
+      <Files Include="..\publish\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="AppShortcuts">
+      <Component Id="StartMenuShortcutComp" Directory="AppStartMenuFolder" Guid="A91E43C2-58B0-4D72-8C61-4E2B7A90F3D1">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="Jellyfin Client"
+                  Description="Cliente local de Jellyfin para Windows (Direct Play con mpv)"
+                  Target="[INSTALLFOLDER]JellyfinClient.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RemoveFolder Id="CleanStartMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\JellyfinClientLocal"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcutComp" Directory="DesktopFolder" Guid="B72F54D3-69C1-4E83-9D72-5F3C8B01E4E2">
+        <Shortcut Id="DesktopShortcut"
+                  Name="Jellyfin Client"
+                  Description="Cliente local de Jellyfin para Windows (Direct Play con mpv)"
+                  Target="[INSTALLFOLDER]JellyfinClient.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\JellyfinClientLocal"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="Jellyfin Client" Level="1">
+      <ComponentGroupRef Id="ProductFiles" />
+      <ComponentGroupRef Id="AppShortcuts" />
+    </Feature>
+  </Package>
+</Wix>

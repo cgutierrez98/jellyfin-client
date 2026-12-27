@@ -1,0 +1,1396 @@
+<Window x:Class="JellyfinClient.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:JellyfinClient.Controls"
+        Title="Jellyfin"
+        Icon="Assets/app.ico"
+        Width="1380"
+        Height="840"
+        MinWidth="960"
+        MinHeight="620"
+        Background="{StaticResource BgDeep}"
+        WindowStartupLocation="CenterScreen"
+        Loaded="MainWindow_Loaded"
+        Closing="MainWindow_Closing"
+        LocationChanged="MainWindow_BoundsChanged"
+        SizeChanged="MainWindow_BoundsChanged"
+        StateChanged="MainWindow_StateChanged"
+        PreviewKeyDown="MainWindow_PreviewKeyDown">
+    <Window.Resources>
+        <DataTemplate x:Key="PosterCardTemplate">
+            <Button Style="{StaticResource PosterCardButton}"
+                    Width="{Binding DataContext.PosterWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                    CommandParameter="{Binding}">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="▶  Reproducir / Reanudar"
+                                  Command="{Binding PlacementTarget.Tag.PlayItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="↺  Desde el inicio"
+                                  Command="{Binding PlacementTarget.Tag.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <Separator/>
+                        <MenuItem Header="{Binding FavoriteMenuLabel}"
+                                  Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="{Binding PlayedButtonLabel}"
+                                  Command="{Binding PlacementTarget.Tag.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel>
+                    <Grid Height="{Binding DataContext.PosterHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                          Background="#1A1A1A">
+                        <TextBlock Text="▶"
+                                   FontSize="26"
+                                   Foreground="#333333"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                        <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
+                               controls:CachedImage.DecodeWidth="340"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="Linear"/>
+                        <!-- Quick-play hover overlay -->
+                        <Button HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Width="36" Height="36"
+                                Margin="0,0,8,10"
+                                Background="#E6E50914"
+                                Foreground="#FFFFFF"
+                                FontSize="13"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                ToolTip="Reproducir"
+                                Content="▶"
+                                Command="{Binding DataContext.PlayItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="18">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="True">
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <!-- Thin red progress bar -->
+                        <Border VerticalAlignment="Bottom"
+                                Height="3.5"
+                                Background="#99000000"
+                                Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}">
+                            <Border HorizontalAlignment="Left"
+                                    Background="{StaticResource Accent}">
+                                <Border.Width>
+                                    <MultiBinding Converter="{StaticResource PctToWidth}">
+                                        <Binding Path="ProgressPercent"/>
+                                        <Binding Path="ActualWidth" RelativeSource="{RelativeSource AncestorType=Border}"/>
+                                    </MultiBinding>
+                                </Border.Width>
+                            </Border>
+                        </Border>
+                    </Grid>
+                    <!-- 3-line card metadata -->
+                    <StackPanel Margin="7,6,7,8">
+                        <TextBlock Text="{Binding CardTitle}"
+                                   Foreground="#FFFFFF"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine2}"
+                                   Foreground="#B3B3B3"
+                                   FontSize="11"
+                                   Margin="0,1,0,0"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine3}"
+                                   Foreground="#808080"
+                                   FontSize="10.5"
+                                   Margin="0,1,0,0"
+                                   Visibility="{Binding CardLine3, Converter={StaticResource NullToVis}}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ResumeCardTemplate">
+            <Button Style="{StaticResource PosterCardButton}"
+                    Width="{Binding DataContext.PosterWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                    CommandParameter="{Binding}">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="▶  Reproducir / Reanudar"
+                                  Command="{Binding PlacementTarget.Tag.PlayItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="↺  Desde el inicio"
+                                  Command="{Binding PlacementTarget.Tag.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <Separator/>
+                        <MenuItem Header="✕  Quitar de Continuar viendo"
+                                  Command="{Binding PlacementTarget.Tag.RemoveFromContinueWatchingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="{Binding FavoriteMenuLabel}"
+                                  Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="{Binding PlayedButtonLabel}"
+                                  Command="{Binding PlacementTarget.Tag.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel>
+                    <Grid Height="{Binding DataContext.PosterHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                          Background="#1A1A1A">
+                        <TextBlock Text="▶" FontSize="26" Foreground="#333333" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
+                               controls:CachedImage.DecodeWidth="340"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="Linear"/>
+                        <!-- Dismiss from Continue Watching (hover top-right X) -->
+                        <Button HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Width="28" Height="28"
+                                Margin="0,6,6,0"
+                                Background="#CC000000"
+                                Foreground="#FFFFFF"
+                                FontSize="12"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                ToolTip="Quitar de Continuar viendo"
+                                Content="✕"
+                                Command="{Binding DataContext.RemoveFromContinueWatchingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="14">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="True">
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <!-- Quick-play hover overlay -->
+                        <Button HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Width="36" Height="36"
+                                Margin="0,0,8,10"
+                                Background="#E6E50914"
+                                Foreground="#FFFFFF"
+                                FontSize="13"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                ToolTip="Reproducir"
+                                Content="▶"
+                                Command="{Binding DataContext.PlayItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="18">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="True">
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <!-- Thin red progress bar -->
+                        <Border VerticalAlignment="Bottom" Height="3.5" Background="#99000000"
+                                Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}">
+                            <Border HorizontalAlignment="Left" Background="{StaticResource Accent}">
+                                <Border.Width>
+                                    <MultiBinding Converter="{StaticResource PctToWidth}">
+                                        <Binding Path="ProgressPercent"/>
+                                        <Binding Path="ActualWidth" RelativeSource="{RelativeSource AncestorType=Border}"/>
+                                    </MultiBinding>
+                                </Border.Width>
+                            </Border>
+                        </Border>
+                    </Grid>
+                    <StackPanel Margin="7,6,7,8">
+                        <TextBlock Text="{Binding CardTitle}" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine2}" Foreground="#B3B3B3" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine3}" Foreground="#808080" FontSize="10.5" Margin="0,1,0,0"
+                                   Visibility="{Binding CardLine3, Converter={StaticResource NullToVis}}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
+        <Style x:Key="SideNavBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#B3B3B3"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="Margin" Value="8,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1E1E1E"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DockIconBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#E5E5E5"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2A2A2A"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <!-- LOGIN VIEW -->
+        <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource InvertBoolToVis}}">
+            <Grid.Background>
+                <RadialGradientBrush Center="0.5,0.35" RadiusX="0.85" RadiusY="0.85">
+                    <GradientStop Color="#450A0E" Offset="0"/>
+                    <GradientStop Color="#141414" Offset="0.55"/>
+                    <GradientStop Color="#050505" Offset="1"/>
+                </RadialGradientBrush>
+            </Grid.Background>
+
+            <TextBlock Text="JELLYFIN"
+                       FontSize="32"
+                       FontWeight="Black"
+                       Foreground="{StaticResource Accent}"
+                       Margin="46,28,0,0"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Top"/>
+
+            <Border Width="420"
+                    Padding="44,40"
+                    CornerRadius="6"
+                    Background="#CC000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock Text="Iniciar sesión"
+                               FontSize="30"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               Margin="0,0,0,24"/>
+
+                    <TextBlock Text="Servidor Jellyfin" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                    <TextBox Style="{StaticResource DarkTextBox}"
+                             Text="{Binding ServerUrlInput, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,16"/>
+
+                    <TextBlock Text="Usuario" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                    <TextBox x:Name="LoginUserBox"
+                             Style="{StaticResource DarkTextBox}"
+                             Text="{Binding UsernameInput, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,16"/>
+
+                    <TextBlock Text="Contraseña" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                    <PasswordBox x:Name="LoginPasswordBox"
+                                 Style="{StaticResource DarkPasswordBox}"
+                                 KeyDown="LoginPasswordBox_KeyDown"
+                                 Margin="0,0,0,20"/>
+
+                    <TextBlock Text="{Binding ErrorMessage}"
+                               Foreground="#FF6B6B"
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVis}}"
+                               Margin="0,0,0,14"/>
+
+                    <Button Content="Iniciar sesión"
+                            Style="{StaticResource PrimaryButton}"
+                            Height="44"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InvertBool}}"
+                            Click="LoginButton_Click"/>
+
+                    <TextBlock Text="{Binding MpvStatusText}"
+                               FontSize="11"
+                               Foreground="#808080"
+                               TextWrapping="Wrap"
+                               Margin="0,20,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- AUTHENTICATED DESKTOP SHELL -->
+        <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource BoolToVis}}"
+              Background="{StaticResource BgDeep}">
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="TopBarRow" Height="56"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition x:Name="BottomBarRow" Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 1. TOP UTILITY BAR (Logo + Back + Search + Actions + Avatar) -->
+            <Border x:Name="TopNavBar"
+                    Grid.Row="0"
+                    Background="#0B0B0B"
+                    BorderBrush="#1F1F1F"
+                    BorderThickness="0,0,0,1"
+                    Padding="18,0">
+                <DockPanel LastChildFill="True">
+                    <!-- Left: Wordmark + Back Arrow -->
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                        <Button Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Margin="0,0,14,0"
+                                Command="{Binding LoadHomeCommand}">
+                            <TextBlock Text="JELLYFIN"
+                                       FontSize="20"
+                                       FontWeight="Black"
+                                       Foreground="{StaticResource Accent}"
+                                       VerticalAlignment="Center"/>
+                        </Button>
+                        <Button Style="{StaticResource DockIconBtn}"
+                                Content="←"
+                                FontSize="17"
+                                ToolTip="Atrás"
+                                IsEnabled="{Binding CanNavigateBack}"
+                                Command="{Binding NavigateBackCommand}"/>
+                    </StackPanel>
+
+                    <!-- Right: Update Badge + Refresh + Settings + Avatar -->
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="{Binding UpdateButtonLabel}"
+                                Background="#E50914"
+                                Foreground="#FFFFFF"
+                                FontSize="11.5"
+                                FontWeight="Bold"
+                                Padding="10,4"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Margin="0,0,8,0"
+                                ToolTip="Nueva versión disponible — pulsar para instalar"
+                                Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding InstallUpdateCommand}"/>
+                        <Button Style="{StaticResource DockIconBtn}"
+                                Content="⟳"
+                                FontSize="15"
+                                ToolTip="Actualizar Inicio"
+                                Command="{Binding LoadHomeCommand}"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource DockIconBtn}"
+                                Content="⚙"
+                                FontSize="16"
+                                ToolTip="Ajustes"
+                                Command="{Binding OpenSettingsCommand}"
+                                Margin="0,0,10,0"/>
+                        <Button Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                ToolTip="{Binding UserDisplayName}"
+                                Command="{Binding OpenSettingsCommand}">
+                            <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource Accent}">
+                                <TextBlock Text="{Binding UserInitial}"
+                                           Foreground="#FFFFFF"
+                                           FontSize="13"
+                                           FontWeight="Bold"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Integrated Global Search Box with Placeholder & Clear -->
+                    <Grid MaxWidth="460" HorizontalAlignment="Left" Width="390" VerticalAlignment="Center">
+                        <TextBox x:Name="GlobalSearchBox"
+                                 Style="{StaticResource DarkTextBox}"
+                                 Padding="34,7,30,7"
+                                 FontSize="13"
+                                 Background="#1C1C1C"
+                                 BorderBrush="#2C2C2C"
+                                 ToolTip="Buscar (Ctrl+K / Ctrl+F)"
+                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="🔍"
+                                   FontSize="12"
+                                   Foreground="#808080"
+                                   VerticalAlignment="Center"
+                                   Margin="11,0,0,0"
+                                   IsHitTestVisible="False"/>
+                        <TextBlock Text="Buscar películas, series, anime... (Ctrl+K)"
+                                   FontSize="12.5"
+                                   Foreground="#6E6E6E"
+                                   VerticalAlignment="Center"
+                                   Margin="35,0,30,0"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SearchQuery}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Button Content="✕"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="0,0,6,0"
+                                Padding="5,2"
+                                FontSize="11"
+                                Style="{StaticResource DockIconBtn}"
+                                ToolTip="Limpiar búsqueda"
+                                Visibility="{Binding SearchQuery, Converter={StaticResource NullToVis}}"
+                                Click="ClearSearch_Click"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- 2. MIDDLE AREA: LEFT SIDEBAR + CONTENT -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="204"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT SIDEBAR -->
+                <Border x:Name="SidebarBorder"
+                        Grid.Column="0"
+                        Background="#0E0E0E"
+                        BorderBrush="#1F1F1F"
+                        BorderThickness="0,0,1,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,12">
+                        <StackPanel>
+                            <Button Content="🏠   Inicio"
+                                    Command="{Binding LoadHomeCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsHomeActive}" Value="True">
+                                                <Setter Property="Background" Value="#222222"/>
+                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="🔖   Lista para ver"
+                                    Command="{Binding LoadFavoritesCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFavoritesActive}" Value="True">
+                                                <Setter Property="Background" Value="#222222"/>
+                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+
+                            <Border Height="1" Background="#1F1F1F" Margin="14,12"/>
+
+                            <TextBlock Text="BIBLIOTECAS"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="#666666"
+                                       Margin="20,4,12,8"/>
+
+                            <ItemsControl ItemsSource="{Binding Libraries}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding Name}"
+                                                Command="{Binding DataContext.OpenLibraryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Value="True">
+                                                            <DataTrigger.Binding>
+                                                                <MultiBinding Converter="{StaticResource EqStringsMulti}">
+                                                                    <Binding Path="Id"/>
+                                                                    <Binding Path="DataContext.SelectedLibraryId" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                                                </MultiBinding>
+                                                            </DataTrigger.Binding>
+                                                            <Setter Property="Background" Value="#222222"/>
+                                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                            <Setter Property="FontWeight" Value="Bold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- MAIN CONTENT -->
+                <Grid x:Name="ContentHost" Grid.Column="1" Background="{StaticResource BgDeep}">
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="ContentHostTransform" Y="0"/>
+                    </Grid.RenderTransform>
+                    <!-- Subtle Top Loading Progress Bar -->
+                    <ProgressBar VerticalAlignment="Top"
+                                 Height="2.5"
+                                 IsIndeterminate="True"
+                                 Foreground="{StaticResource Accent}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Panel.ZIndex="20"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+
+                    <!-- Global Toast Notification with optional Undo button -->
+                    <Border x:Name="GlobalToast"
+                            Visibility="Collapsed"
+                            Opacity="0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Bottom"
+                            Margin="24,0,0,22"
+                            Panel.ZIndex="25"
+                            Background="#EE1A1A1A"
+                            BorderBrush="#44E50914"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16,10">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="GlobalToastTransform" Y="0"/>
+                        </Border.RenderTransform>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="GlobalToastText"
+                                       Text="{Binding StatusMessage}"
+                                       Foreground="#FFFFFF"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                            <Button Content="Deshacer"
+                                    Margin="14,0,0,0"
+                                    Padding="10,4"
+                                    FontSize="11.5"
+                                    FontWeight="Bold"
+                                    Background="#E50914"
+                                    Foreground="#FFFFFF"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Visibility="{Binding CanUndoRemove, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding UndoRemoveFromContinueWatchingCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Global Error Strip -->
+                    <Border VerticalAlignment="Top"
+                            Panel.ZIndex="15"
+                            Margin="28,12,28,0"
+                            Padding="14,10"
+                            CornerRadius="4"
+                            Background="#E63B0A0D"
+                            BorderBrush="{StaticResource Accent}"
+                            BorderThickness="1"
+                            Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVis}}">
+                        <TextBlock Text="{Binding ErrorMessage}" Foreground="#FFD4D6" FontSize="12.5" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- HOME VIEW (horizontal shelves + poster size slider) -->
+                    <ScrollViewer Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Home}"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Padding="28,18,28,28">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,18">
+                                <TextBlock Text="Inicio" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="▦" Foreground="#808080" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <Slider Width="92"
+                                            Minimum="128"
+                                            Maximum="228"
+                                            Value="{Binding PosterWidth, Mode=TwoWay}"
+                                            VerticalAlignment="Center"
+                                            ToolTip="Tamaño de carátulas"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Continuar viendo (Resume + Next Up) -->
+                            <StackPanel Margin="0,0,0,26">
+                                <DockPanel Margin="0,0,0,12">
+                                    <TextBlock Text="Continuar viendo"
+                                               FontSize="17"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"
+                                               VerticalAlignment="Center"/>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                                                Visibility="{Binding HasResumeItems, Converter={StaticResource BoolToVis}}">
+                                        <Button Style="{StaticResource DockIconBtn}" Content="‹" FontSize="18" Padding="8,2"
+                                                Tag="{Binding ElementName=ResumeScroll}" Click="ShelfScrollLeft_Click" ToolTip="Desplazar izquierda"/>
+                                        <Button Style="{StaticResource DockIconBtn}" Content="›" FontSize="18" Padding="8,2"
+                                                Tag="{Binding ElementName=ResumeScroll}" Click="ShelfScrollRight_Click" ToolTip="Desplazar derecha"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <ScrollViewer x:Name="ResumeScroll"
+                                              Visibility="{Binding HasResumeItems, Converter={StaticResource BoolToVis}}"
+                                              HorizontalScrollBarVisibility="Hidden"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              PreviewMouseWheel="Shelf_PreviewMouseWheel">
+                                    <ItemsControl ItemsSource="{Binding ResumeItems}" ItemTemplate="{StaticResource ResumeCardTemplate}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <TextBlock Text="Todavía no hay películas ni episodios empezados."
+                                           Foreground="#808080"
+                                           FontSize="13"
+                                           Visibility="{Binding HasResumeItems, Converter={StaticResource InvertBoolToVis}}"/>
+                            </StackPanel>
+
+                            <!-- Añadido recientemente por biblioteca -->
+                            <ItemsControl ItemsSource="{Binding LatestShelves}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,26">
+                                            <DockPanel Margin="0,0,0,12">
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="17"
+                                                           FontWeight="Bold"
+                                                           Foreground="#FFFFFF"
+                                                           VerticalAlignment="Center"/>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <Button Style="{StaticResource DockIconBtn}" Content="‹" FontSize="18" Padding="8,2"
+                                                            Tag="{Binding ElementName=ShelfScroll}" Click="ShelfScrollLeft_Click" ToolTip="Desplazar izquierda"/>
+                                                    <Button Style="{StaticResource DockIconBtn}" Content="›" FontSize="18" Padding="8,2"
+                                                            Tag="{Binding ElementName=ShelfScroll}" Click="ShelfScrollRight_Click" ToolTip="Desplazar derecha"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <ScrollViewer x:Name="ShelfScroll"
+                                                          HorizontalScrollBarVisibility="Hidden"
+                                                          VerticalScrollBarVisibility="Disabled"
+                                                          PreviewMouseWheel="Shelf_PreviewMouseWheel">
+                                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- LISTA PARA VER (FAVORITOS) VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Favorites}"
+                               Margin="28,18,28,0">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Lista para ver"
+                                   FontSize="22"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   Margin="0,0,0,18"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                            <Grid>
+                                <ItemsControl ItemsSource="{Binding FavoritesItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="Tu Lista para ver está vacía. Añade películas o series desde su ficha con «🔖 Lista para ver»."
+                                           Foreground="#808080"
+                                           FontSize="14"
+                                           Margin="0,24,0,0"
+                                           Visibility="{Binding FavoritesItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- LIBRARY VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Library}"
+                               Margin="28,18,28,0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+                            <TextBlock Text="{Binding SelectedLibrary.Name}"
+                                       FontSize="22"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"
+                                       VerticalAlignment="Center"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Slider Width="84"
+                                        Minimum="128"
+                                        Maximum="228"
+                                        Value="{Binding PosterWidth, Mode=TwoWay}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,12,0"
+                                        ToolTip="Tamaño de carátulas"/>
+                                <ComboBox x:Name="FilterCombo"
+                                          Width="132"
+                                          Height="32"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,8,0"
+                                          SelectionChanged="FilterCombo_SelectionChanged"
+                                          ToolTip="Filtrar por estado">
+                                    <ComboBoxItem Content="Todo" Tag="All" IsSelected="True"/>
+                                    <ComboBoxItem Content="Sin ver" Tag="IsUnplayed"/>
+                                    <ComboBoxItem Content="Empezados" Tag="IsResumable"/>
+                                    <ComboBoxItem Content="Favoritos" Tag="IsFavorite"/>
+                                </ComboBox>
+                                <ComboBox x:Name="GenreCombo"
+                                          Width="140"
+                                          Height="32"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,8,0"
+                                          ItemsSource="{Binding LibraryGenres}"
+                                          SelectedItem="{Binding SelectedGenre, Mode=TwoWay}"
+                                          SelectionChanged="GenreCombo_SelectionChanged"
+                                          ToolTip="Filtrar por género"/>
+                                <ComboBox x:Name="SortCombo"
+                                          Width="160"
+                                          Height="32"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="SortCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Nombre (A–Z)" Tag="SortName" IsSelected="True"/>
+                                    <ComboBoxItem Content="Añadido reciente" Tag="DateCreated"/>
+                                    <ComboBoxItem Content="Fecha de estreno" Tag="PremiereDate"/>
+                                    <ComboBoxItem Content="Valoración" Tag="CommunityRating"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ScrollViewer x:Name="LibraryScrollViewer" VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding LibraryItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <Button Content="Cargar más elementos"
+                                        Style="{StaticResource SecondaryButton}"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,12,0,8"
+                                        Visibility="{Binding CanLoadMoreLibrary, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding LoadMoreLibraryItemsCommand}"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- SEARCH VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Search}"
+                               Margin="28,18,28,0">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Resultados de búsqueda"
+                                   FontSize="22"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   Margin="0,0,0,18"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                            <Grid>
+                                <ItemsControl ItemsSource="{Binding SearchResults}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="No se encontraron resultados para tu búsqueda."
+                                           Foreground="#808080"
+                                           FontSize="14"
+                                           Margin="0,24,0,0"
+                                           Visibility="{Binding SearchResults.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- DETAIL VIEW -->
+                    <ScrollViewer Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Detail}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <Grid DataContext="{Binding DetailItem}">
+                            <Grid Height="420" VerticalAlignment="Top">
+                                <Image controls:CachedImage.SourceUrl="{Binding BackdropUrl}"
+                                       controls:CachedImage.DecodeWidth="1280"
+                                       Stretch="UniformToFill"
+                                       Opacity="0.55"
+                                       RenderOptions.BitmapScalingMode="Linear"/>
+                                <Rectangle>
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#44141414" Offset="0"/>
+                                            <GradientStop Color="#FF141414" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                            </Grid>
+
+                            <StackPanel Margin="32,26,32,40">
+                                <Grid Margin="0,0,0,28">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" CornerRadius="6" ClipToBounds="True" Height="310" Background="{StaticResource BgCard}">
+                                        <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
+                                               controls:CachedImage.DecodeWidth="340"
+                                               Stretch="UniformToFill"
+                                               RenderOptions.BitmapScalingMode="Linear"/>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" Margin="30,6,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayTitle}"
+                                                   FontSize="32"
+                                                   FontWeight="Black"
+                                                   Foreground="#FFFFFF"
+                                                   TextWrapping="Wrap"/>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,16">
+                                            <TextBlock Text="{Binding CommunityRating, StringFormat=★ {0:0.0}}"
+                                                       Foreground="#46D369"
+                                                       FontSize="13.5"
+                                                       FontWeight="Bold"
+                                                       Margin="0,0,14,0"
+                                                       Visibility="{Binding CommunityRating, Converter={StaticResource NullToVis}}"/>
+                                            <TextBlock Text="{Binding ProductionYear}"
+                                                       Foreground="#E5E5E5"
+                                                       FontSize="13.5"
+                                                       Margin="0,0,14,0"
+                                                       Visibility="{Binding ProductionYear, Converter={StaticResource NullToVis}}"/>
+                                            <TextBlock Text="{Binding DurationText}"
+                                                       Foreground="#E5E5E5"
+                                                       FontSize="13.5"
+                                                       Margin="0,0,14,0"
+                                                       Visibility="{Binding DurationText, Converter={StaticResource NullToVis}}"/>
+                                            <TextBlock Text="{Binding OfficialRating}"
+                                                       Foreground="#B3B3B3"
+                                                       FontSize="12.5"
+                                                       Visibility="{Binding OfficialRating, Converter={StaticResource NullToVis}}"/>
+                                        </StackPanel>
+
+                                        <TextBlock Text="{Binding Overview}"
+                                                   Foreground="#E5E5E5"
+                                                   FontSize="14.5"
+                                                   LineHeight="21"
+                                                   MaxWidth="700"
+                                                   HorizontalAlignment="Left"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,12"/>
+
+                                        <TextBlock Text="{Binding GenresText}"
+                                                   Foreground="#B3B3B3"
+                                                   FontSize="12.5"
+                                                   Margin="0,0,0,4"
+                                                   Visibility="{Binding GenresText, Converter={StaticResource NullToVis}}"/>
+                                        <TextBlock Text="{Binding TechInfoText}"
+                                                   Foreground="#808080"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Margin="0,0,0,16"
+                                                   Visibility="{Binding TechInfoText, Converter={StaticResource NullToVis}}"/>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14"
+                                                    Visibility="{Binding HasMultipleMediaSources, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="Versión:" Foreground="#B3B3B3" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <ComboBox Width="300"
+                                                      Height="32"
+                                                      ItemsSource="{Binding MediaSources}"
+                                                      DisplayMemberPath="DisplayLabel"
+                                                      SelectedItem="{Binding DataContext.SelectedMediaSource, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
+                                        </StackPanel>
+
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding PlayButtonLabel}"
+                                                    Style="{StaticResource NetflixPlayButton}"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding DataContext.PlayItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="↺   Desde el inicio"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,0"
+                                                    Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="📺  Ir a la serie"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,0"
+                                                    Visibility="{Binding DataContext.IsDetailEpisode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.OpenSeriesOfEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                            <Button Content="{Binding FavoriteButtonLabel}"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding DataContext.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="{Binding PlayedButtonLabel}"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Command="{Binding DataContext.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Seasons & Episodes -->
+                                <StackPanel Visibility="{Binding IsSeries, Converter={StaticResource BoolToVis}}">
+                                    <DockPanel Margin="0,0,0,12">
+                                        <TextBlock Text="Episodios" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button Content="✓  Temporada vista"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Padding="12,6"
+                                                    FontSize="12"
+                                                    Margin="0,0,8,0"
+                                                    Command="{Binding DataContext.MarkSeasonPlayedCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                            <Button Content="○  Temporada no vista"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Padding="12,6"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.MarkSeasonUnplayedCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,16">
+                                        <ItemsControl ItemsSource="{Binding DataContext.DetailSeasons, RelativeSource={RelativeSource AncestorType=Window}}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Style="{StaticResource SecondaryButton}"
+                                                            Padding="14,7"
+                                                            FontSize="13"
+                                                            Content="{Binding Name}"
+                                                            Margin="0,0,8,0"
+                                                            Command="{Binding DataContext.SelectSeasonCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+
+                                    <ItemsControl ItemsSource="{Binding DataContext.DetailEpisodes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  VirtualizingPanel.IsVirtualizing="True"
+                                                  VirtualizingPanel.VirtualizationMode="Recycling">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource BgCard}"
+                                                        BorderBrush="#262626"
+                                                        BorderThickness="0,0,0,1"
+                                                        Padding="16,14"
+                                                        Margin="0,0,0,3"
+                                                        Opacity="{Binding EpisodeRowOpacity}">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="46"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding IndexNumber, StringFormat={}{0}}"
+                                                                   FontSize="20"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="#B3B3B3"
+                                                                   VerticalAlignment="Center"/>
+
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding Name}"
+                                                                           FontSize="14.5"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#FFFFFF"/>
+                                                                <TextBlock Text="  ✓"
+                                                                           FontSize="13"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#46D369"
+                                                                           Visibility="{Binding IsPlayed, Converter={StaticResource BoolToVis}}"/>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Overview}"
+                                                                       FontSize="12.5"
+                                                                       Foreground="#B3B3B3"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxHeight="34"
+                                                                       Margin="0,3,0,0"/>
+                                                            <ProgressBar Height="3"
+                                                                         Margin="0,7,0,0"
+                                                                         Minimum="0"
+                                                                         Maximum="100"
+                                                                         Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                                         Foreground="{StaticResource Accent}"
+                                                                         Background="#333333"
+                                                                         Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}"/>
+                                                        </StackPanel>
+
+                                                        <TextBlock Grid.Column="2"
+                                                                   Text="{Binding DurationText}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="#B3B3B3"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,16,0"/>
+
+                                                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Button Content="{Binding PlayedButtonLabel}"
+                                                                    Style="{StaticResource SecondaryButton}"
+                                                                    Padding="10,7"
+                                                                    FontSize="11.5"
+                                                                    Margin="0,0,8,0"
+                                                                    ToolTip="Marcar como visto / no visto"
+                                                                    Command="{Binding DataContext.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}"/>
+                                                            <Button Content="▶"
+                                                                    Style="{StaticResource NetflixPlayButton}"
+                                                                    Padding="14,7"
+                                                                    Command="{Binding DataContext.PlayItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Similar Items Row -->
+                                <StackPanel Margin="0,34,0,0"
+                                            Visibility="{Binding DataContext.HasSimilarItems, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Títulos similares" FontSize="19" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,12"/>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{Binding DataContext.SimilarItems, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      ItemTemplate="{StaticResource PosterCardTemplate}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+
+                    <!-- SETTINGS VIEW -->
+                    <ScrollViewer Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Settings}"
+                                  Padding="32,24">
+                        <StackPanel MaxWidth="620" HorizontalAlignment="Left">
+                            <TextBlock Text="Cuenta y ajustes" FontSize="24" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,20"/>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="Sesión activa" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding UserDisplayName}" FontSize="14" Foreground="#E5E5E5"/>
+                                    <TextBlock Text="{Binding ConnectedServerUrl}" FontSize="12" Foreground="#B3B3B3" Margin="0,2,0,14"/>
+                                    <Button Content="Cerrar sesión"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Padding="16,8"
+                                            HorizontalAlignment="Left"
+                                            Command="{Binding SignOutCommand}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22">
+                                <StackPanel>
+                                    <TextBlock Text="Motor de vídeo (mpv)" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding MpvStatusText}" FontSize="12" Foreground="#B3B3B3" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                                    <TextBlock Text="Ruta personalizada a mpv.exe (opcional)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                    <DockPanel Margin="0,0,0,14">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="Examinar..."
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="14,9"
+                                                Margin="8,0,0,0"
+                                                Click="BrowseMpvButton_Click"/>
+                                        <TextBox Style="{StaticResource DarkTextBox}"
+                                                 Text="{Binding CustomMpvPathInput, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </DockPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Idioma de audio preferido (ej. jpn, spa, eng)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}"
+                                                     Text="{Binding PreferredAudioLangInput, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Idioma de subtítulos preferido (ej. spa, eng, off)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}"
+                                                     Text="{Binding PreferredSubLangInput, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <CheckBox Content="Reproducir automáticamente el siguiente episodio"
+                                              IsChecked="{Binding AutoPlayNext}"
+                                              Foreground="#FFFFFF"
+                                              Margin="0,0,0,16"/>
+                                    <Button Content="Guardar ajustes"
+                                            Style="{StaticResource PrimaryButton}"
+                                            HorizontalAlignment="Left"
+                                            Command="{Binding SaveSettingsCommand}"/>
+                                    <TextBlock Text="{Binding StatusMessage}"
+                                               Foreground="#46D369"
+                                               FontSize="12"
+                                               Margin="0,10,0,0"
+                                               Visibility="{Binding StatusMessage, Converter={StaticResource NullToVis}}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Caché y diagnóstico" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding CacheSummaryText}" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,14"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Vaciar caché de imágenes"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="14,8"
+                                                Margin="0,0,10,0"
+                                                Command="{Binding ClearImageCacheCommand}"/>
+                                        <Button Content="Abrir carpeta de logs"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="14,8"
+                                                Click="OpenLogsFolder_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock Text="Actualizaciones" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentVersionLabel}" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock Text="Repositorio de GitHub (formato usuario/repositorio)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                    <TextBox Style="{StaticResource DarkTextBox}"
+                                             Text="{Binding GitHubRepoInput, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Buscar actualizaciones"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="14,8"
+                                                Margin="0,0,10,0"
+                                                Command="{Binding CheckForUpdatesCommand}"/>
+                                        <Button Content="Descargar e instalar"
+                                                Style="{StaticResource PrimaryButton}"
+                                                Padding="14,8"
+                                                Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding InstallUpdateCommand}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding UpdateStatusText}"
+                                               Foreground="#CBD5E1"
+                                               FontSize="12"
+                                               Margin="0,10,0,0"
+                                               TextWrapping="Wrap"
+                                               Visibility="{Binding UpdateStatusText, Converter={StaticResource NullToVis}}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+
+            <!-- 3. DOCKED BOTTOM PLAYER BAR (shown when minimized) -->
+            <Border x:Name="BottomPlayerBar"
+                    Grid.Row="2"
+                    Height="72"
+                    Background="#0E0E0E"
+                    BorderBrush="#222222"
+                    BorderThickness="0,1,0,0"
+                    Visibility="{Binding IsMiniPlayerActive, Converter={StaticResource BoolToVis}}">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="BottomPlayerBarTransform" Y="0"/>
+                </Border.RenderTransform>
+                <Grid>
+                    <!-- Full-width top-edge clickable seek bar -->
+                    <Grid x:Name="DockSeekBarHitArea"
+                          VerticalAlignment="Top"
+                          Height="10"
+                          Margin="0,-4,0,0"
+                          Background="#01000000"
+                          Cursor="Hand"
+                          Panel.ZIndex="2"
+                          SizeChanged="DockSeekBar_SizeChanged"
+                          MouseEnter="DockSeekBar_MouseEnter"
+                          MouseLeave="DockSeekBar_MouseLeave"
+                          MouseLeftButtonDown="DockSeekBar_MouseLeftButtonDown"
+                          MouseMove="DockSeekBar_MouseMove"
+                          MouseLeftButtonUp="DockSeekBar_MouseLeftButtonUp">
+                        <Border x:Name="DockSeekBarTrack" Height="3" Background="#33FFFFFF" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        <Border x:Name="DockSeekBarFill"
+                                Height="3"
+                                Width="0"
+                                HorizontalAlignment="Left"
+                                Background="{StaticResource Accent}"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"/>
+                    </Grid>
+
+                    <Grid Margin="14,0,18,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="320"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="280"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Thumbnail + Info (click to expand full player) -->
+                        <Button Grid.Column="0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                HorizontalContentAlignment="Left"
+                                ToolTip="Expandir reproductor"
+                                Click="DockExpand_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="42" Height="56" CornerRadius="3" ClipToBounds="True" Background="#1D1D1D" Margin="0,0,12,0">
+                                    <Image controls:CachedImage.SourceUrl="{Binding MiniPosterUrl}"
+                                           controls:CachedImage.DecodeWidth="96"
+                                           Stretch="UniformToFill"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" MaxWidth="250">
+                                    <TextBlock Text="{Binding MiniTitle}" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding MiniSubtitle}" Foreground="#B3B3B3" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding MiniTimeText}" Foreground="#808080" FontSize="10.5" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Center: Transport Controls -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="⏮"
+                                    FontSize="14"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Episodio anterior"
+                                    Visibility="{Binding HasPreviousEpisode, Converter={StaticResource BoolToVis}}"
+                                    Click="DockPrev_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}" Content="↺10" FontSize="12" ToolTip="Retroceder 10s" Click="DockSeekBack_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="{Binding MiniPlayPauseGlyph}"
+                                    FontSize="18"
+                                    Width="42" Height="40"
+                                    Margin="6,0"
+                                    ToolTip="Reproducir / Pausar"
+                                    Click="DockPlayPause_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}" Content="↻30" FontSize="12" ToolTip="Avanzar 30s" Click="DockSeekForward_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="⏭"
+                                    FontSize="14"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Siguiente episodio"
+                                    Visibility="{Binding HasNextEpisode, Converter={StaticResource BoolToVis}}"
+                                    Click="DockNext_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="■"
+                                    FontSize="13"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Detener"
+                                    Click="DockStop_Click"/>
+                        </StackPanel>
+
+                        <!-- Right: Tracks + Expand + Volume -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="CC"
+                                    FontSize="12"
+                                    FontWeight="Bold"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Audio, subtítulos y velocidad"
+                                    Click="DockTracksBtn_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="⤢"
+                                    FontSize="16"
+                                    Margin="0,0,8,0"
+                                    ToolTip="Expandir reproductor (I)"
+                                    Click="DockExpand_Click"/>
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="🔊"
+                                    FontSize="14"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Silenciar (M)"
+                                    Click="DockMute_Click"/>
+                            <Slider x:Name="DockVolumeSlider"
+                                    Width="92"
+                                    Minimum="0"
+                                    Maximum="100"
+                                    Value="100"
+                                    VerticalAlignment="Center"
+                                    ValueChanged="DockVolumeSlider_ValueChanged"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 4. FULL OR FLOATING MINI VIDEO SURFACE (overlays entire window when full, or sits cleanly above bottom bar when mini) -->
+            <Grid x:Name="PlayerContainer"
+                  Grid.Row="0"
+                  Grid.RowSpan="3"
+                  Background="#000000"
+                  Panel.ZIndex="30"
+                  Visibility="{Binding IsPlayerActive, Converter={StaticResource BoolToVis}}">
+                <controls:MpvHost x:Name="MpvSurface"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

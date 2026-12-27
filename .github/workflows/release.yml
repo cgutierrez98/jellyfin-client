@@ -1,0 +1,71 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión a publicar (ej. 1.0.1)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $raw = "${{ inputs.version }}"
+          } else {
+            $raw = "${{ github.ref_name }}"
+          }
+          $clean = $raw.TrimStart('v')
+          $parts = $clean.Split('.')
+          while ($parts.Count -lt 3) { $parts += '0' }
+          $semver = "$($parts[0]).$($parts[1]).$($parts[2])"
+          $msiVer = "$semver.0"
+          "semver=$semver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "msi_version=$msiVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=v$semver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Restore & Test
+        run: |
+          dotnet restore JellyfinClient.slnx
+          dotnet test tests/JellyfinClient.Tests/JellyfinClient.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish Release (ReadyToRun win-x64)
+        run: |
+          dotnet publish src/JellyfinClient/JellyfinClient.csproj -c Release -r win-x64 --self-contained false -p:Version=${{ steps.ver.outputs.semver }} -p:AssemblyVersion=${{ steps.ver.outputs.msi_version }} -p:FileVersion=${{ steps.ver.outputs.msi_version }} -o publish
+
+      - name: Install WiX Toolset 6
+        run: dotnet tool install --global wix --version 6.0.2
+
+      - name: Build MSI Installer
+        working-directory: installer
+        run: |
+          wix build JellyfinClient.wxs -arch x64 -d Version=${{ steps.ver.outputs.msi_version }} -o JellyfinClient-Setup-${{ steps.ver.outputs.semver }}.msi
+
+      - name: Create GitHub Release & Upload MSI
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Jellyfin Client ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: installer/JellyfinClient-Setup-${{ steps.ver.outputs.semver }}.msi

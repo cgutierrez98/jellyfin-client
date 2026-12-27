@@ -1,0 +1,1041 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using JellyfinClient.Models;
+using JellyfinClient.Services;
+
+namespace JellyfinClient.ViewModels;
+
+public sealed class LatestShelf
+{
+    public string Title { get; set; } = string.Empty;
+    public string LibraryId { get; set; } = string.Empty;
+    public ObservableCollection<BaseItemDto> Items { get; set; } = new();
+}
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly JellyfinApiClient _api;
+    private readonly SessionStore _sessionStore;
+    private readonly UpdateService _updateService = new();
+    private readonly Stack<string> _pageHistory = new();
+    private CancellationTokenSource? _searchCts;
+    private UpdateInfo? _pendingUpdate;
+
+    public MainViewModel(JellyfinApiClient api, SessionStore sessionStore)
+    {
+        _api = api;
+        _sessionStore = sessionStore;
+        Session = _sessionStore.Load();
+
+        ServerUrlInput = string.IsNullOrWhiteSpace(Session.ServerUrl)
+            ? "http://localhost:8096"
+            : Session.ServerUrl;
+        CustomMpvPathInput = Session.CustomMpvPath ?? string.Empty;
+        AutoPlayNext = Session.AutoPlayNext;
+        PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
+        PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
+        GitHubRepoInput = Session.GitHubRepo ?? string.Empty;
+        CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
+        RefreshMpvStatus();
+
+        _api.SessionExpired += () =>
+        {
+            SignOut();
+            ErrorMessage = "La sesión ha caducado. Vuelve a iniciar sesión.";
+        };
+    }
+
+    public SessionData Session { get; }
+
+    public event Action<BaseItemDto, double>? PlayItemRequested;
+
+    [ObservableProperty] private bool _isAuthenticated;
+    [ObservableProperty] private bool _hasResumeItems;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string _statusMessage = string.Empty;
+    [ObservableProperty] private string _errorMessage = string.Empty;
+    [ObservableProperty] private string _currentPage = "Home"; // Home, Library, Search, Detail, Settings, Player
+
+    // Login fields
+    [ObservableProperty] private string _serverUrlInput = string.Empty;
+    [ObservableProperty] private string _usernameInput = string.Empty;
+
+    // Navigation & Data
+    public RangeObservableCollection<BaseItemDto> Libraries { get; } = new();
+    public RangeObservableCollection<BaseItemDto> ResumeItems { get; } = new();
+    public RangeObservableCollection<BaseItemDto> FavoritesItems { get; } = new();
+    public ObservableCollection<LatestShelf> LatestShelves { get; } = new();
+    public RangeObservableCollection<BaseItemDto> LibraryItems { get; } = new();
+    public RangeObservableCollection<string> LibraryGenres { get; } = new() { "Todos" };
+    public RangeObservableCollection<BaseItemDto> SearchResults { get; } = new();
+    public RangeObservableCollection<BaseItemDto> DetailSeasons { get; } = new();
+    public RangeObservableCollection<BaseItemDto> DetailEpisodes { get; } = new();
+    public RangeObservableCollection<BaseItemDto> SimilarItems { get; } = new();
+
+    [ObservableProperty] private BaseItemDto? _heroItem;
+    [ObservableProperty] private BaseItemDto? _selectedLibrary;
+    [ObservableProperty] private string _selectedLibraryId = string.Empty;
+    [ObservableProperty] private string _selectedSort = "SortName";
+    [ObservableProperty] private string _selectedFilter = "All";
+    [ObservableProperty] private string _selectedGenre = "Todos";
+    [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private BaseItemDto? _detailItem;
+    [ObservableProperty] private MediaSourceDto? _selectedMediaSource;
+    [ObservableProperty] private bool _hasSimilarItems;
+    [ObservableProperty] private BaseItemDto? _selectedSeason;
+    [ObservableProperty] private bool _isPlayerActive;
+    [ObservableProperty] private bool _isMiniPlayerActive;
+    [ObservableProperty] private bool _canNavigateBack;
+    [ObservableProperty] private double _posterWidth = 166;
+    [ObservableProperty] private string _userDisplayName = string.Empty;
+    [ObservableProperty] private string _connectedServerUrl = string.Empty;
+    [ObservableProperty] private bool _canLoadMoreLibrary;
+    [ObservableProperty] private int _libraryTotalCount;
+    [ObservableProperty] private string _preferredAudioLangInput = string.Empty;
+    [ObservableProperty] private string _preferredSubLangInput = string.Empty;
+
+    public bool IsHomeActive => string.Equals(CurrentPage, "Home", StringComparison.OrdinalIgnoreCase);
+    public bool IsFavoritesActive => string.Equals(CurrentPage, "Favorites", StringComparison.OrdinalIgnoreCase);
+    public bool IsDetailEpisode => DetailItem is { IsEpisode: true } && !string.IsNullOrWhiteSpace(DetailItem.SeriesId);
+
+    partial void OnCurrentPageChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsHomeActive));
+        OnPropertyChanged(nameof(IsFavoritesActive));
+        if (!string.Equals(value, "Library", StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedLibraryId = string.Empty;
+        }
+        else if (SelectedLibrary is not null)
+        {
+            SelectedLibraryId = SelectedLibrary.Id;
+        }
+    }
+
+    partial void OnDetailItemChanged(BaseItemDto? value)
+    {
+        OnPropertyChanged(nameof(IsDetailEpisode));
+    }
+
+    // Docked Bottom Bar (persistent player bar)
+    [ObservableProperty] private string _miniTitle = string.Empty;
+    [ObservableProperty] private string _miniSubtitle = string.Empty;
+    [ObservableProperty] private string? _miniPosterUrl;
+    [ObservableProperty] private string _miniTimeText = "00:00 / 00:00";
+    [ObservableProperty] private string _miniPlayPauseGlyph = "❚❚";
+    [ObservableProperty] private bool _hasNextEpisode;
+    [ObservableProperty] private bool _hasPreviousEpisode;
+    [ObservableProperty] private bool _canUndoRemove;
+    [ObservableProperty] private string _cacheSummaryText = string.Empty;
+    [ObservableProperty] private string _currentVersionLabel = "v1.0.0";
+    [ObservableProperty] private string _gitHubRepoInput = string.Empty;
+    [ObservableProperty] private string _updateStatusText = string.Empty;
+    [ObservableProperty] private bool _isUpdateAvailable;
+    [ObservableProperty] private string _updateButtonLabel = "Actualizar";
+    private BaseItemDto? _lastRemovedResumeItem;
+    private long _lastRemovedResumeTicks;
+
+    public double PosterHeight => Math.Round(PosterWidth * 1.48);
+
+    public string UserInitial =>
+        string.IsNullOrWhiteSpace(UserDisplayName)
+            ? "?"
+            : UserDisplayName.Trim()[0].ToString().ToUpperInvariant();
+
+    partial void OnPosterWidthChanged(double value) => OnPropertyChanged(nameof(PosterHeight));
+    partial void OnUserDisplayNameChanged(string value) => OnPropertyChanged(nameof(UserInitial));
+
+    public void NavigateTo(string page)
+    {
+        if (!string.Equals(CurrentPage, page, StringComparison.OrdinalIgnoreCase))
+        {
+            _pageHistory.Push(CurrentPage);
+            CurrentPage = page;
+            CanNavigateBack = _pageHistory.Count > 0;
+        }
+    }
+
+    [RelayCommand]
+    public void NavigateBack()
+    {
+        if (_pageHistory.Count > 0)
+        {
+            CurrentPage = _pageHistory.Pop();
+            CanNavigateBack = _pageHistory.Count > 0;
+        }
+        else
+        {
+            CurrentPage = "Home";
+        }
+    }
+
+    // Settings
+    [ObservableProperty] private string _customMpvPathInput = string.Empty;
+    [ObservableProperty] private string _mpvStatusText = string.Empty;
+    [ObservableProperty] private bool _isMpvFound;
+    [ObservableProperty] private bool _autoPlayNext = true;
+
+    public async Task InitializeAsync()
+    {
+        if (Session.IsAuthenticated)
+        {
+            _api.ConfigureSession(Session);
+            UserDisplayName = Session.UserName;
+            ConnectedServerUrl = Session.ServerUrl;
+            IsAuthenticated = true;
+            await LoadHomeAsync();
+            _ = CheckForUpdatesSilentlyAsync();
+        }
+    }
+
+    private async Task CheckForUpdatesSilentlyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Session.GitHubRepo))
+        {
+            return;
+        }
+
+        try
+        {
+            var info = await _updateService.CheckLatestReleaseAsync(Session.GitHubRepo);
+            if (info is not null)
+            {
+                _pendingUpdate = info;
+                IsUpdateAvailable = true;
+                UpdateButtonLabel = $"↑ {info.TagName}";
+                UpdateStatusText = $"Nueva versión disponible: {info.TagName}";
+                StatusMessage = $"Nueva actualización {info.TagName} disponible en Ajustes.";
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Error comprobando actualizaciones: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task CheckForUpdatesAsync()
+    {
+        var repo = UpdateService.NormalizeRepo(GitHubRepoInput);
+        if (string.IsNullOrEmpty(repo))
+        {
+            UpdateStatusText = "Introduce tu repositorio (formato usuario/repositorio).";
+            return;
+        }
+
+        Session.GitHubRepo = repo;
+        _sessionStore.Save(Session);
+        UpdateStatusText = "Buscando actualizaciones...";
+        try
+        {
+            var info = await _updateService.CheckLatestReleaseAsync(repo);
+            if (info is null)
+            {
+                _pendingUpdate = null;
+                IsUpdateAvailable = false;
+                UpdateStatusText = $"Ya tienes la última versión ({CurrentVersionLabel}).";
+            }
+            else
+            {
+                _pendingUpdate = info;
+                IsUpdateAvailable = true;
+                UpdateButtonLabel = $"↑ {info.TagName}";
+                UpdateStatusText = $"Nueva versión disponible: {info.TagName}";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = $"No se pudo comprobar: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task InstallUpdateAsync()
+    {
+        if (_pendingUpdate is null) return;
+        try
+        {
+            UpdateStatusText = $"Descargando {_pendingUpdate.TagName}...";
+            var msiPath = await _updateService.DownloadInstallerAsync(_pendingUpdate);
+            UpdateStatusText = "Iniciando instalador...";
+            UpdateService.LaunchInstaller(msiPath);
+            System.Windows.Application.Current?.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = $"Error descargando actualización: {ex.Message}";
+            ErrorMessage = UpdateStatusText;
+        }
+    }
+
+    public void RefreshMpvStatus()
+    {
+        var path = MpvController.FindMpvExecutable(Session.CustomMpvPath);
+        if (path is not null)
+        {
+            IsMpvFound = true;
+            MpvStatusText = $"mpv listo: {path}";
+        }
+        else
+        {
+            IsMpvFound = false;
+            MpvStatusText = "mpv.exe no encontrado. Instálalo con: winget install shinchiro.mpv";
+        }
+    }
+
+    public async Task LoginAsync(string password)
+    {
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        try
+        {
+            var auth = await _api.AuthenticateByNameAsync(
+                ServerUrlInput,
+                UsernameInput,
+                password,
+                Session.DeviceId);
+
+            Session.ServerUrl = _api.ServerUrl;
+            Session.UserId = auth.User?.Id ?? string.Empty;
+            Session.UserName = auth.User?.Name ?? UsernameInput;
+            Session.AccessToken = auth.AccessToken;
+            _sessionStore.Save(Session);
+
+            UserDisplayName = Session.UserName;
+            ConnectedServerUrl = Session.ServerUrl;
+            IsAuthenticated = true;
+            CurrentPage = "Home";
+            await LoadHomeAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task LoadHomeAsync()
+    {
+        if (!IsAuthenticated) return;
+        CurrentPage = "Home";
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var views = await _api.GetViewsAsync();
+            Libraries.Clear();
+            foreach (var v in views)
+            {
+                Libraries.Add(v);
+            }
+
+            // Load Resume, NextUp, and every library's Latest shelf in parallel!
+            var resumeTask = _api.GetResumeItemsAsync(16);
+            var nextUpTask = _api.GetNextUpAsync(16).ContinueWith(
+                t => t.Status == TaskStatus.RanToCompletion ? t.Result : new List<BaseItemDto>(),
+                TaskScheduler.Default);
+            var latestTasks = views.Select(async lib =>
+            {
+                try
+                {
+                    var items = await _api.GetLatestItemsAsync(lib.Id, 16);
+                    return (lib, items);
+                }
+                catch
+                {
+                    return (lib, new List<BaseItemDto>());
+                }
+            }).ToArray();
+
+            await Task.WhenAll(new Task[] { resumeTask, nextUpTask }.Concat(latestTasks));
+
+            var resume = resumeTask.Result;
+            var nextUp = nextUpTask.Result;
+
+            ResumeItems.Clear();
+            var hidden = new HashSet<string>(Session.HiddenContinueWatchingIds, StringComparer.OrdinalIgnoreCase);
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in resume)
+            {
+                if (!hidden.Contains(r.Id) && seenIds.Add(r.Id))
+                {
+                    ResumeItems.Add(r);
+                }
+            }
+            foreach (var n in nextUp)
+            {
+                if (!hidden.Contains(n.Id) && seenIds.Add(n.Id))
+                {
+                    ResumeItems.Add(n);
+                }
+            }
+            HasResumeItems = ResumeItems.Count > 0;
+
+            LatestShelves.Clear();
+            foreach (var task in latestTasks)
+            {
+                var (lib, latest) = task.Result;
+                if (latest.Count > 0)
+                {
+                    var shelf = new LatestShelf
+                    {
+                        Title = $"Añadido recientemente en {lib.Name}",
+                        LibraryId = lib.Id
+                    };
+                    foreach (var item in latest)
+                    {
+                        shelf.Items.Add(item);
+                    }
+                    LatestShelves.Add(shelf);
+                }
+            }
+
+            HeroItem = ResumeItems.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.BackdropUrl))
+                       ?? LatestShelves.SelectMany(s => s.Items).FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.BackdropUrl))
+                       ?? ResumeItems.FirstOrDefault()
+                       ?? LatestShelves.SelectMany(s => s.Items).FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo cargar Inicio: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task OpenLibraryAsync(BaseItemDto? library)
+    {
+        if (library is null) return;
+        SelectedLibrary = library;
+        SelectedLibraryId = library.Id;
+        SelectedGenre = "Todos";
+        NavigateTo("Library");
+        _ = LoadLibraryGenresAsync(library.Id);
+        await ReloadLibraryItemsAsync();
+    }
+
+    private async Task LoadLibraryGenresAsync(string parentId)
+    {
+        try
+        {
+            var genres = await _api.GetGenresAsync(parentId);
+            LibraryGenres.Clear();
+            LibraryGenres.Add("Todos");
+            foreach (var g in genres)
+            {
+                LibraryGenres.Add(g);
+            }
+        }
+        catch
+        {
+            // Non-fatal.
+        }
+    }
+
+    public async Task RefreshResumeSilentlyAsync()
+    {
+        if (!IsAuthenticated) return;
+        try
+        {
+            var resume = await _api.GetResumeItemsAsync(16);
+            var nextUp = new List<BaseItemDto>();
+            try
+            {
+                nextUp = await _api.GetNextUpAsync(16);
+            }
+            catch
+            {
+                // Optional.
+            }
+
+            ResumeItems.Clear();
+            var hidden = new HashSet<string>(Session.HiddenContinueWatchingIds, StringComparer.OrdinalIgnoreCase);
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in resume)
+            {
+                if (!hidden.Contains(r.Id) && seenIds.Add(r.Id)) ResumeItems.Add(r);
+            }
+            foreach (var n in nextUp)
+            {
+                if (!hidden.Contains(n.Id) && seenIds.Add(n.Id)) ResumeItems.Add(n);
+            }
+            HasResumeItems = ResumeItems.Count > 0;
+        }
+        catch
+        {
+            // Non-fatal background refresh.
+        }
+    }
+
+    public async Task ReloadLibraryItemsAsync()
+    {
+        if (SelectedLibrary is null) return;
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var order = SelectedSort is "DateCreated" or "PremiereDate" or "CommunityRating"
+                ? "Descending"
+                : "Ascending";
+            var page = await _api.GetLibraryItemsPageAsync(
+                SelectedLibrary.Id, SelectedSort, order, 120, 0, SelectedFilter, SelectedGenre);
+            LibraryItems.ReplaceAll(page.Items);
+            LibraryTotalCount = page.TotalRecordCount;
+            CanLoadMoreLibrary = LibraryItems.Count < LibraryTotalCount;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error cargando biblioteca: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task LoadMoreLibraryItemsAsync()
+    {
+        if (SelectedLibrary is null || IsBusy || !CanLoadMoreLibrary) return;
+        IsBusy = true;
+        try
+        {
+            var order = SelectedSort is "DateCreated" or "PremiereDate" or "CommunityRating"
+                ? "Descending"
+                : "Ascending";
+            var page = await _api.GetLibraryItemsPageAsync(
+                SelectedLibrary.Id, SelectedSort, order, 120, LibraryItems.Count, SelectedFilter, SelectedGenre);
+            LibraryItems.AddRange(page.Items);
+            LibraryTotalCount = page.TotalRecordCount;
+            CanLoadMoreLibrary = LibraryItems.Count < LibraryTotalCount;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error cargando más elementos: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task LoadFavoritesAsync()
+    {
+        if (!IsAuthenticated) return;
+        NavigateTo("Favorites");
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var items = await _api.GetFavoritesAsync(200);
+            FavoritesItems.ReplaceAll(items);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error cargando Lista para ver: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public void OpenSearch()
+    {
+        NavigateTo("Search");
+        ErrorMessage = string.Empty;
+    }
+
+    partial void OnSearchQueryChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && CurrentPage != "Search")
+        {
+            NavigateTo("Search");
+        }
+        _ = PerformSearchDebouncedAsync(value);
+    }
+
+    private async Task PerformSearchDebouncedAsync(string query)
+    {
+        _searchCts?.Cancel();
+        _searchCts = new CancellationTokenSource();
+        var ct = _searchCts.Token;
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            SearchResults.Clear();
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(300, ct);
+            var results = await _api.SearchAsync(query, 48, ct);
+            if (!ct.IsCancellationRequested)
+            {
+                SearchResults.ReplaceAll(results);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer keystroke.
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error en la búsqueda: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task OpenItemAsync(BaseItemDto? item)
+    {
+        if (item is null) return;
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            // If user clicked a Resume episode, fetch full item metadata and open its detail or play directly
+            var full = await _api.GetItemAsync(item.Id);
+            DetailItem = full;
+            SelectedMediaSource = full.MediaSources.FirstOrDefault();
+            DetailSeasons.Clear();
+            DetailEpisodes.Clear();
+            SimilarItems.Clear();
+            HasSimilarItems = false;
+            SelectedSeason = null;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var similar = await _api.GetSimilarItemsAsync(full.Id, 12);
+                    System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                    {
+                        if (DetailItem?.Id == full.Id)
+                        {
+                            SimilarItems.Clear();
+                            foreach (var sim in similar) SimilarItems.Add(sim);
+                            HasSimilarItems = SimilarItems.Count > 0;
+                        }
+                    });
+                }
+                catch
+                {
+                    // Non-fatal.
+                }
+            });
+
+            if (full.IsSeries)
+            {
+                var seasons = await _api.GetSeasonsAsync(full.Id);
+                foreach (var s in seasons)
+                {
+                    DetailSeasons.Add(s);
+                }
+
+                if (DetailSeasons.Count > 0)
+                {
+                    SelectedSeason = DetailSeasons[0];
+                    await LoadSeasonEpisodesAsync(DetailSeasons[0]);
+                }
+            }
+
+            NavigateTo("Detail");
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error abriendo detalle: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task SelectSeasonAsync(BaseItemDto? season)
+    {
+        if (season is null) return;
+        SelectedSeason = season;
+        await LoadSeasonEpisodesAsync(season);
+    }
+
+    private async Task LoadSeasonEpisodesAsync(BaseItemDto season)
+    {
+        if (DetailItem is null) return;
+        try
+        {
+            var episodes = await _api.GetEpisodesAsync(DetailItem.Id, season.Id);
+            DetailEpisodes.ReplaceAll(episodes);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error cargando episodios: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task PlayItemFromStartAsync(BaseItemDto? item)
+    {
+        await PlayItemInternalAsync(item, forceFromStart: true);
+    }
+
+    [RelayCommand]
+    public async Task PlayItemAsync(BaseItemDto? item)
+    {
+        await PlayItemInternalAsync(item, forceFromStart: false);
+    }
+
+    [RelayCommand]
+    public async Task OpenSeriesOfEpisodeAsync()
+    {
+        if (DetailItem is not { IsEpisode: true } ep || string.IsNullOrWhiteSpace(ep.SeriesId))
+        {
+            return;
+        }
+
+        await OpenItemAsync(new BaseItemDto { Id = ep.SeriesId, Type = "Series" });
+    }
+
+    private async Task PlayItemInternalAsync(BaseItemDto? item, bool forceFromStart)
+    {
+        var target = item ?? DetailItem;
+        if (target is null) return;
+
+        // If Play is pressed on a Series, prefer Jellyfin's NextUp (covers Season 2, 3, etc.!).
+        if (target.IsSeries)
+        {
+            BaseItemDto? nextUp = null;
+            try
+            {
+                nextUp = await _api.GetSeriesNextUpAsync(target.Id);
+            }
+            catch
+            {
+                // Fallback below.
+            }
+
+            if (nextUp is not null)
+            {
+                target = nextUp;
+            }
+            else
+            {
+                if (DetailEpisodes.Count == 0 && DetailSeasons.Count > 0)
+                {
+                    await LoadSeasonEpisodesAsync(DetailSeasons[0]);
+                }
+
+                target = DetailEpisodes.FirstOrDefault(e => e.HasProgress)
+                         ?? DetailEpisodes.FirstOrDefault(e => e.UserData?.Played != true)
+                         ?? DetailEpisodes.FirstOrDefault();
+                if (target is null)
+                {
+                    return;
+                }
+            }
+        }
+
+        var full = await _api.GetItemAsync(target.Id);
+        if (Session.HiddenContinueWatchingIds.RemoveAll(id => string.Equals(id, full.Id, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            _sessionStore.Save(Session);
+        }
+
+        var startSeconds = !forceFromStart && full.UserData?.PlaybackPositionTicks > 0 && full.UserData.Played != true
+            ? TimeSpan.FromTicks(full.UserData.PlaybackPositionTicks).TotalSeconds
+            : 0;
+
+        PlayItemRequested?.Invoke(full, startSeconds);
+    }
+
+    [RelayCommand]
+    public async Task RemoveFromContinueWatchingAsync(BaseItemDto? item)
+    {
+        if (item is null) return;
+        try
+        {
+            _lastRemovedResumeItem = item;
+            _lastRemovedResumeTicks = item.UserData?.PlaybackPositionTicks ?? 0;
+
+            await _api.ReportPlaybackStoppedAsync(new PlaybackStopInfo
+            {
+                ItemId = item.Id,
+                MediaSourceId = item.MediaSources.FirstOrDefault()?.Id,
+                PositionTicks = 0
+            });
+
+            if (item.UserData is not null)
+            {
+                item.UserData.PlaybackPositionTicks = 0;
+                item.UserData.PlayedPercentage = 0;
+            }
+
+            if (!Session.HiddenContinueWatchingIds.Any(id => string.Equals(id, item.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                Session.HiddenContinueWatchingIds.Add(item.Id);
+                _sessionStore.Save(Session);
+            }
+
+            for (var i = ResumeItems.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(ResumeItems[i].Id, item.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    ResumeItems.RemoveAt(i);
+                }
+            }
+            HasResumeItems = ResumeItems.Count > 0;
+            CanUndoRemove = true;
+            StatusMessage = $"«{item.CardTitle}» quitado de Continuar viendo.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo quitar de Continuar viendo: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task UndoRemoveFromContinueWatchingAsync()
+    {
+        if (_lastRemovedResumeItem is null) return;
+        var item = _lastRemovedResumeItem;
+        var ticks = _lastRemovedResumeTicks;
+        _lastRemovedResumeItem = null;
+        CanUndoRemove = false;
+
+        try
+        {
+            Session.HiddenContinueWatchingIds.RemoveAll(id => string.Equals(id, item.Id, StringComparison.OrdinalIgnoreCase));
+            _sessionStore.Save(Session);
+
+            if (ticks > 0)
+            {
+                await _api.ReportPlaybackStoppedAsync(new PlaybackStopInfo
+                {
+                    ItemId = item.Id,
+                    MediaSourceId = item.MediaSources.FirstOrDefault()?.Id,
+                    PositionTicks = ticks
+                });
+                if (item.UserData is not null)
+                {
+                    item.UserData.PlaybackPositionTicks = ticks;
+                }
+            }
+
+            await RefreshResumeSilentlyAsync();
+            StatusMessage = $"«{item.CardTitle}» restaurado en Continuar viendo.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo restaurar: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task TogglePlayedAsync(BaseItemDto? item)
+    {
+        var target = item ?? DetailItem;
+        if (target is null) return;
+        try
+        {
+            if (target.UserData?.Played == true)
+            {
+                await _api.MarkUnplayedAsync(target.Id);
+            }
+            else
+            {
+                await _api.MarkPlayedAsync(target.Id);
+            }
+
+            var refreshed = await _api.GetItemAsync(target.Id);
+            if (DetailItem?.Id == refreshed.Id)
+            {
+                DetailItem = refreshed;
+            }
+
+            // Replace in visible collections so UI updates immediately
+            ReplaceInCollection(DetailEpisodes, refreshed);
+            ReplaceInCollection(ResumeItems, refreshed);
+            ReplaceInCollection(LibraryItems, refreshed);
+            ReplaceInCollection(FavoritesItems, refreshed);
+            ReplaceInCollection(SearchResults, refreshed);
+            ReplaceInCollection(SimilarItems, refreshed);
+            foreach (var shelf in LatestShelves)
+            {
+                ReplaceInCollection(shelf.Items, refreshed);
+            }
+
+            _ = RefreshResumeSilentlyAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo actualizar el estado: {ex.Message}";
+        }
+    }
+
+    private static void ReplaceInCollection(ObservableCollection<BaseItemDto> collection, BaseItemDto updated)
+    {
+        for (var i = 0; i < collection.Count; i++)
+        {
+            if (string.Equals(collection[i].Id, updated.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                collection[i] = updated;
+            }
+        }
+    }
+
+    [RelayCommand]
+    public async Task MarkSeasonUnplayedAsync()
+    {
+        if (SelectedSeason is null || DetailItem is null) return;
+        try
+        {
+            await _api.MarkUnplayedAsync(SelectedSeason.Id);
+            await LoadSeasonEpisodesAsync(SelectedSeason);
+            _ = RefreshResumeSilentlyAsync();
+            StatusMessage = $"{SelectedSeason.Name} marcada como no vista.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo desmarcar la temporada: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task MarkSeasonPlayedAsync()
+    {
+        if (SelectedSeason is null || DetailItem is null) return;
+        try
+        {
+            await _api.MarkPlayedAsync(SelectedSeason.Id);
+            await LoadSeasonEpisodesAsync(SelectedSeason);
+            _ = RefreshResumeSilentlyAsync();
+            StatusMessage = $"{SelectedSeason.Name} marcada como vista.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo marcar la temporada: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task ToggleFavoriteAsync(BaseItemDto? item)
+    {
+        var target = item ?? DetailItem;
+        if (target is null) return;
+        try
+        {
+            if (target.IsFavorite)
+            {
+                await _api.UnmarkFavoriteAsync(target.Id);
+            }
+            else
+            {
+                await _api.MarkFavoriteAsync(target.Id);
+            }
+
+            var refreshed = await _api.GetItemAsync(target.Id);
+            if (DetailItem?.Id == refreshed.Id)
+            {
+                DetailItem = refreshed;
+            }
+
+            // Update immediately across all visible shelves/grids
+            ReplaceInCollection(DetailEpisodes, refreshed);
+            ReplaceInCollection(ResumeItems, refreshed);
+            ReplaceInCollection(LibraryItems, refreshed);
+            ReplaceInCollection(SearchResults, refreshed);
+            ReplaceInCollection(SimilarItems, refreshed);
+            foreach (var shelf in LatestShelves)
+            {
+                ReplaceInCollection(shelf.Items, refreshed);
+            }
+
+            if (!refreshed.IsFavorite)
+            {
+                for (var i = FavoritesItems.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(FavoritesItems[i].Id, refreshed.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        FavoritesItems.RemoveAt(i);
+                    }
+                }
+            }
+            else if (CurrentPage == "Favorites")
+            {
+                await LoadFavoritesAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo actualizar Favoritos: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public void OpenSettings()
+    {
+        RefreshMpvStatus();
+        CacheSummaryText = ImageCacheService.GetCacheSummary();
+        CustomMpvPathInput = Session.CustomMpvPath ?? string.Empty;
+        AutoPlayNext = Session.AutoPlayNext;
+        PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
+        PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
+        GitHubRepoInput = Session.GitHubRepo ?? string.Empty;
+        NavigateTo("Settings");
+    }
+
+    [RelayCommand]
+    public void ClearImageCache()
+    {
+        ImageCacheService.ClearCache();
+        Controls.CachedImage.ClearMemoryCache();
+        CacheSummaryText = ImageCacheService.GetCacheSummary();
+        StatusMessage = "Caché de imágenes vaciada.";
+    }
+
+    [RelayCommand]
+    public void SaveSettings()
+    {
+        Session.CustomMpvPath = string.IsNullOrWhiteSpace(CustomMpvPathInput)
+            ? null
+            : CustomMpvPathInput.Trim();
+        Session.AutoPlayNext = AutoPlayNext;
+        Session.PreferredAudioLang = string.IsNullOrWhiteSpace(PreferredAudioLangInput)
+            ? null
+            : PreferredAudioLangInput.Trim().ToLowerInvariant();
+        Session.PreferredSubLang = string.IsNullOrWhiteSpace(PreferredSubLangInput)
+            ? null
+            : PreferredSubLangInput.Trim().ToLowerInvariant();
+        Session.GitHubRepo = string.IsNullOrWhiteSpace(GitHubRepoInput)
+            ? null
+            : UpdateService.NormalizeRepo(GitHubRepoInput);
+        _sessionStore.Save(Session);
+        RefreshMpvStatus();
+        StatusMessage = "Ajustes guardados.";
+    }
+
+    [RelayCommand]
+    public void SignOut()
+    {
+        _sessionStore.ClearAuth(Session);
+        Libraries.Clear();
+        ResumeItems.Clear();
+        LatestShelves.Clear();
+        LibraryItems.Clear();
+        SearchResults.Clear();
+        DetailItem = null;
+        IsAuthenticated = false;
+        CurrentPage = "Home";
+    }
+}

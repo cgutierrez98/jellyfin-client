@@ -1,0 +1,19 @@
+# .NET / WPF build outputs
+bin/
+obj/
+publish/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+
+# Installers generated locally
+installer/*.msi
+installer/*.wixpdb
+
+# OS / temp
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp

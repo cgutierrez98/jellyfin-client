@@ -1,0 +1,972 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using JellyfinClient.Models;
+
+namespace JellyfinClient.Views;
+
+public partial class PlayerOverlayWindow : Window
+{
+    private static readonly double[] SpeedOptions = [0.75, 1.0, 1.25, 1.5, 2.0];
+
+    private readonly DispatcherTimer _hideTimer;
+    private readonly DispatcherTimer _toastTimer;
+    private bool _isDraggingSeek;
+    private bool _isPaused;
+    private bool _isMuted;
+    private bool _isMiniMode;
+    private bool _ignoreVolumeEvent;
+    private double _currentPosition;
+    private double _durationSeconds;
+    private double _currentVolume = 100;
+    private double _currentSpeed = 1.0;
+    private double _subDelaySeconds;
+    private double _subScale = 1.0;
+    private List<MpvTrack> _lastTracks = new();
+    private List<MpvChapter> _chapters = new();
+    private Func<double, Task<System.Windows.Media.ImageSource?>>? _trickplayProvider;
+    private int _lastTrickplayIndex = -1;
+    private bool _isDraggingMini;
+    private Point _miniDragStartScreen;
+    private DateTime _lastClickTime = DateTime.MinValue;
+
+    public event Action<double, double>? MiniDragRequested;
+    public event Action? MiniDragEnded;
+
+    public event Action? BackRequested;
+    public event Action? MinimizeRequested;
+    public event Action? ExpandRequested;
+    public event Action? PlayPauseRequested;
+    public event Action<double>? SeekAbsoluteRequested;
+    public event Action<double>? SeekRelativeRequested;
+    public event Action<double>? VolumeChangedRequested;
+    public event Action? MuteToggleRequested;
+    public event Action? FullscreenToggleRequested;
+    public event Action<int>? AudioTrackSelected;
+    public event Action<int>? SubtitleTrackSelected;
+    public event Action<double>? SpeedSelected;
+    public event Action<double>? SubtitleDelayChanged;
+    public event Action<double>? SubtitleScaleChanged;
+    public event Action? NextEpisodeRequested;
+    public event Action? PreviousEpisodeRequested;
+    public event Action? SkipSegmentRequested;
+    public event Action? CancelUpNextRequested;
+
+    public PlayerOverlayWindow()
+    {
+        InitializeComponent();
+
+        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.0) };
+        _hideTimer.Tick += (_, _) =>
+        {
+            if (!_isPaused && !AnyPopupOpen())
+            {
+                SetChromeVisible(false);
+            }
+            _hideTimer.Stop();
+        };
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            fadeOut.Completed += (_, _) =>
+            {
+                if (ToastBadge.Opacity < 0.05) ToastBadge.Visibility = Visibility.Collapsed;
+            };
+            ToastBadge.BeginAnimation(OpacityProperty, fadeOut);
+        };
+
+        BuildSpeedMenu();
+    }
+
+    private bool AnyPopupOpen() =>
+        AudioPopup.Visibility == Visibility.Visible ||
+        SubPopup.Visibility == Visibility.Visible ||
+        SpeedPopup.Visibility == Visibility.Visible;
+
+    public void SetMediaInfo(string title, string subtitle, bool hasNextEpisode, bool hasPreviousEpisode = false)
+    {
+        TitleText.Text = title;
+        MiniTitleText.Text = title;
+        SubtitleText.Text = subtitle;
+        NextEpisodeBtn.Visibility = hasNextEpisode ? Visibility.Visible : Visibility.Collapsed;
+        PrevEpisodeBtn.Visibility = hasPreviousEpisode ? Visibility.Visible : Visibility.Collapsed;
+        ErrorBanner.Visibility = Visibility.Collapsed;
+        _subDelaySeconds = 0;
+        _subScale = 1.0;
+        SubDelayText.Text = "0.0s";
+        SubScaleText.Text = "100%";
+        ShowChromeTemporarily();
+    }
+
+    public void UpdateChapters(List<MpvChapter> chapters)
+    {
+        _chapters = chapters;
+        RenderChapterMarkers();
+    }
+
+    private void RenderChapterMarkers()
+    {
+        ChapterMarkersCanvas.Children.Clear();
+        var width = SeekBarHitArea.ActualWidth;
+        if (width <= 0 || _durationSeconds <= 0 || _chapters.Count <= 1)
+        {
+            return;
+        }
+
+        foreach (var ch in _chapters)
+        {
+            if (ch.TimeSeconds <= 1 || ch.TimeSeconds >= _durationSeconds - 1)
+            {
+                continue;
+            }
+
+            var x = width * Math.Clamp(ch.TimeSeconds / _durationSeconds, 0, 1);
+            var marker = new System.Windows.Shapes.Rectangle
+            {
+                Width = 2,
+                Height = 7,
+                Fill = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255))
+            };
+            Canvas.SetLeft(marker, x - 1);
+            Canvas.SetTop(marker, -1);
+            ChapterMarkersCanvas.Children.Add(marker);
+        }
+    }
+
+    public void JumpChapter(int direction)
+    {
+        if (_chapters.Count == 0)
+        {
+            return;
+        }
+
+        MpvChapter? target;
+        if (direction > 0)
+        {
+            target = _chapters.FirstOrDefault(c => c.TimeSeconds > _currentPosition + 1.5);
+        }
+        else
+        {
+            target = _chapters.LastOrDefault(c => c.TimeSeconds < _currentPosition - 3.0) ?? _chapters.FirstOrDefault();
+        }
+
+        if (target is not null)
+        {
+            SeekAbsoluteRequested?.Invoke(target.TimeSeconds);
+            ShowToast(target.Title);
+        }
+    }
+
+    public void SetTrickplayProvider(Func<double, Task<System.Windows.Media.ImageSource?>>? provider)
+    {
+        _trickplayProvider = provider;
+        _lastTrickplayIndex = -1;
+        if (provider is null)
+        {
+            TrickplayFrame.Visibility = Visibility.Collapsed;
+            TrickplayImage.Source = null;
+        }
+    }
+
+    public void ShowBuffering(bool buffering)
+    {
+        BufferingBadge.Visibility = buffering ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void ShowToast(string text)
+    {
+        ToastText.Text = text;
+        ToastBadge.Visibility = Visibility.Visible;
+        AnimateFadeSlideIn(ToastBadge, ToastTransform, 8, 140);
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private static void AnimateFadeSlideIn(UIElement element, TranslateTransform? transform = null, double fromY = 10, int durationMs = 160)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+        if (transform is not null)
+        {
+            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+        }
+        else if (element.RenderTransform is TranslateTransform tt)
+        {
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+        }
+    }
+
+    private static void TogglePopupAnimated(UIElement target, params UIElement[] others)
+    {
+        foreach (var o in others)
+        {
+            o.Visibility = Visibility.Collapsed;
+        }
+
+        if (target.Visibility == Visibility.Visible)
+        {
+            target.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            target.Visibility = Visibility.Visible;
+            AnimateFadeSlideIn(target, null, 10, 160);
+        }
+    }
+
+    public void ShowError(string message)
+    {
+        ErrorMessageText.Text = message;
+        ErrorBanner.Visibility = Visibility.Visible;
+        BufferingBadge.Visibility = Visibility.Collapsed;
+        SetChromeVisible(true);
+        _hideTimer.Stop();
+    }
+
+    public void UpdatePosition(double positionSeconds, double durationSeconds)
+    {
+        if (durationSeconds > 0)
+        {
+            _durationSeconds = durationSeconds;
+            MiniProgressBar.Maximum = durationSeconds;
+            TotalTimeText.Text = FormatTime(durationSeconds);
+        }
+
+        if (!_isDraggingSeek)
+        {
+            _currentPosition = Math.Clamp(positionSeconds, 0, Math.Max(0, _durationSeconds > 0 ? _durationSeconds : positionSeconds));
+            UpdateSeekBarVisual(_currentPosition);
+            CurrentTimeText.Text = FormatTime(_currentPosition);
+        }
+
+        MiniProgressBar.Value = Math.Clamp(positionSeconds, 0, Math.Max(0, MiniProgressBar.Maximum));
+    }
+
+    private void UpdateSeekBarVisual(double seconds)
+    {
+        var width = SeekBarHitArea.ActualWidth;
+        if (width <= 0 || _durationSeconds <= 0)
+        {
+            SeekBarFill.Width = 0;
+            SeekBarThumbTransform.X = 0;
+            return;
+        }
+
+        var ratio = Math.Clamp(seconds / _durationSeconds, 0, 1);
+        var x = width * ratio;
+        SeekBarFill.Width = x;
+        SeekBarThumbTransform.X = x;
+    }
+
+    private double GetSeekSecondsFromPoint(Point point)
+    {
+        var width = SeekBarHitArea.ActualWidth;
+        if (width <= 0 || _durationSeconds <= 0)
+        {
+            return 0;
+        }
+
+        var ratio = Math.Clamp(point.X / width, 0, 1);
+        return ratio * _durationSeconds;
+    }
+
+    public void UpdatePaused(bool paused)
+    {
+        _isPaused = paused;
+        PlayPauseBtn.Content = paused ? "▶" : "❚❚";
+        MiniPlayPauseBtn.Content = paused ? "▶" : "❚❚";
+        if (_isMiniMode)
+        {
+            return;
+        }
+        if (paused)
+        {
+            SetChromeVisible(true);
+            _hideTimer.Stop();
+        }
+        else
+        {
+            ShowChromeTemporarily();
+        }
+    }
+
+    public void UpdateVolume(double volume, bool muted)
+    {
+        _currentVolume = Math.Clamp(volume, 0, 100);
+        _isMuted = muted;
+        _ignoreVolumeEvent = true;
+        VolumeSlider.Value = _currentVolume;
+        _ignoreVolumeEvent = false;
+        MuteBtn.Content = muted || _currentVolume <= 0.1 ? "🔇" : "🔊";
+        MiniMuteBtn.Content = MuteBtn.Content;
+    }
+
+    public void UpdateSpeed(double speed)
+    {
+        _currentSpeed = speed;
+        SpeedBtn.Content = $"{speed:0.##}x";
+        BuildSpeedMenu();
+    }
+
+    public void UpdateTracks(List<MpvTrack> tracks)
+    {
+        _lastTracks = tracks;
+        BuildTrackMenu(
+            AudioTracksPanel,
+            tracks.Where(t => string.Equals(t.Type, "audio", StringComparison.OrdinalIgnoreCase)).ToList(),
+            includeDisable: false,
+            id =>
+            {
+                AudioTrackSelected?.Invoke(id);
+                AudioPopup.Visibility = Visibility.Collapsed;
+            });
+
+        BuildTrackMenu(
+            SubTracksPanel,
+            tracks.Where(t => string.Equals(t.Type, "sub", StringComparison.OrdinalIgnoreCase)).ToList(),
+            includeDisable: true,
+            id =>
+            {
+                SubtitleTrackSelected?.Invoke(id);
+                SubPopup.Visibility = Visibility.Collapsed;
+            });
+    }
+
+    public void CycleAudioTrack()
+    {
+        var audio = _lastTracks.Where(t => string.Equals(t.Type, "audio", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (audio.Count == 0) return;
+        var idx = audio.FindIndex(t => t.IsSelected);
+        var next = audio[(idx + 1) % audio.Count];
+        AudioTrackSelected?.Invoke(next.Id);
+        ShowToast($"Audio: {next.DisplayName}");
+    }
+
+    public void CycleSubtitleTrack()
+    {
+        var subs = _lastTracks.Where(t => string.Equals(t.Type, "sub", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (subs.Count == 0) return;
+        var idx = subs.FindIndex(t => t.IsSelected);
+        if (idx == subs.Count - 1)
+        {
+            SubtitleTrackSelected?.Invoke(0);
+            ShowToast("Subtítulos: Desactivados");
+        }
+        else
+        {
+            var next = subs[idx + 1];
+            SubtitleTrackSelected?.Invoke(next.Id);
+            ShowToast($"Subtítulos: {next.DisplayName}");
+        }
+    }
+
+    private void BuildSpeedMenu()
+    {
+        SpeedPanel.Children.Clear();
+        var menuStyle = (Style)Resources["TrackMenuItem"];
+        foreach (var speed in SpeedOptions)
+        {
+            var selected = Math.Abs(speed - _currentSpeed) < 0.01;
+            var btn = new Button
+            {
+                Style = menuStyle,
+                Content = (selected ? "✓  " : "   ") + $"{speed:0.##}x",
+                Foreground = selected
+                    ? new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14))
+                    : Brushes.White
+            };
+            var s = speed;
+            btn.Click += (_, _) =>
+            {
+                _currentSpeed = s;
+                SpeedBtn.Content = $"{s:0.##}x";
+                SpeedPopup.Visibility = Visibility.Collapsed;
+                BuildSpeedMenu();
+                SpeedSelected?.Invoke(s);
+                ShowToast($"Velocidad {s:0.##}x");
+            };
+            SpeedPanel.Children.Add(btn);
+        }
+    }
+
+    private void BuildTrackMenu(StackPanel panel, List<MpvTrack> tracks, bool includeDisable, Action<int> onPick)
+    {
+        panel.Children.Clear();
+        var menuStyle = (Style)Resources["TrackMenuItem"];
+
+        if (includeDisable)
+        {
+            var anySelected = tracks.Any(t => t.IsSelected);
+            var disableBtn = new Button
+            {
+                Style = menuStyle,
+                Content = anySelected ? "   Desactivado" : "✓  Desactivado",
+                Foreground = anySelected ? Brushes.White : new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14))
+            };
+            disableBtn.Click += (_, _) => onPick(0);
+            panel.Children.Add(disableBtn);
+        }
+
+        if (tracks.Count == 0 && !includeDisable)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Sin pistas disponibles",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xB3, 0xB3, 0xB3)),
+                Margin = new Thickness(10, 6, 10, 6),
+                FontSize = 12
+            });
+            return;
+        }
+
+        foreach (var track in tracks)
+        {
+            var prefix = track.IsSelected ? "✓  " : "   ";
+            var btn = new Button
+            {
+                Style = menuStyle,
+                Content = prefix + track.DisplayName,
+                Foreground = track.IsSelected
+                    ? new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14))
+                    : new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF))
+            };
+            var trackId = track.Id;
+            btn.Click += (_, _) => onPick(trackId);
+            panel.Children.Add(btn);
+        }
+    }
+
+    public void ShowSkipSegment(string label)
+    {
+        if (_isMiniMode)
+        {
+            SkipSegmentBtn.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SkipSegmentBtn.Content = label;
+        SkipSegmentBtn.Visibility = Visibility.Visible;
+    }
+
+    public void HideSkipSegment()
+    {
+        SkipSegmentBtn.Visibility = Visibility.Collapsed;
+    }
+
+    public void ShowUpNext(string episodeTitle, int secondsRemaining)
+    {
+        UpNextHeaderText.Text = secondsRemaining > 0
+            ? $"Siguiente episodio en {secondsRemaining}s"
+            : "Siguiente episodio";
+        UpNextTitleText.Text = episodeTitle;
+        UpNextCard.Visibility = Visibility.Visible;
+    }
+
+    public void HideUpNext()
+    {
+        UpNextCard.Visibility = Visibility.Collapsed;
+    }
+
+    public void HidePopups()
+    {
+        AudioPopup.Visibility = Visibility.Collapsed;
+        SubPopup.Visibility = Visibility.Collapsed;
+        SpeedPopup.Visibility = Visibility.Collapsed;
+    }
+
+    public void SetMiniMode(bool isMini)
+    {
+        _isMiniMode = isMini;
+        if (isMini)
+        {
+            _hideTimer.Stop();
+            HidePopups();
+            TopBar.Visibility = Visibility.Collapsed;
+            BottomBar.Visibility = Visibility.Collapsed;
+            UpNextCard.Visibility = Visibility.Collapsed;
+            SkipSegmentBtn.Visibility = Visibility.Collapsed;
+            ToastBadge.Visibility = Visibility.Collapsed;
+            BufferingBadge.Visibility = Visibility.Collapsed;
+            MiniOverlayGrid.Visibility = Visibility.Visible;
+            MiniControls.Visibility = Visibility.Collapsed;
+            Cursor = Cursors.Arrow;
+        }
+        else
+        {
+            MiniOverlayGrid.Visibility = Visibility.Collapsed;
+            ShowChromeTemporarily();
+        }
+    }
+
+    private void SetChromeVisible(bool visible)
+    {
+        if (_isMiniMode)
+        {
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(visible ? 160 : 240);
+        var targetOpacity = visible ? 1.0 : 0.0;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        if (visible)
+        {
+            TopBar.Visibility = Visibility.Visible;
+            BottomBar.Visibility = Visibility.Visible;
+        }
+
+        var topAnim = new DoubleAnimation(targetOpacity, duration) { EasingFunction = ease };
+        var botAnim = new DoubleAnimation(targetOpacity, duration) { EasingFunction = ease };
+        if (!visible)
+        {
+            botAnim.Completed += (_, _) =>
+            {
+                if (BottomBar.Opacity < 0.05)
+                {
+                    TopBar.Visibility = Visibility.Collapsed;
+                    BottomBar.Visibility = Visibility.Collapsed;
+                }
+            };
+        }
+
+        TopBar.BeginAnimation(OpacityProperty, topAnim);
+        BottomBar.BeginAnimation(OpacityProperty, botAnim);
+        Cursor = visible ? Cursors.Arrow : Cursors.None;
+    }
+
+    private void ShowChromeTemporarily()
+    {
+        if (_isMiniMode)
+        {
+            return;
+        }
+        SetChromeVisible(true);
+        _hideTimer.Stop();
+        if (!_isPaused)
+        {
+            _hideTimer.Start();
+        }
+    }
+
+    private static string FormatTime(double seconds)
+    {
+        if (double.IsNaN(seconds) || seconds < 0)
+        {
+            return "00:00";
+        }
+
+        var ts = TimeSpan.FromSeconds(seconds);
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:00}:{ts.Seconds:00}"
+            : $"{ts.Minutes:00}:{ts.Seconds:00}";
+    }
+
+    private void AdjustVolume(double delta)
+    {
+        var next = Math.Clamp(_currentVolume + delta, 0, 100);
+        _currentVolume = next;
+        _ignoreVolumeEvent = true;
+        VolumeSlider.Value = next;
+        _ignoreVolumeEvent = false;
+        MuteBtn.Content = next <= 0.1 ? "🔇" : "🔊";
+        VolumeChangedRequested?.Invoke(next);
+        ShowToast($"🔊 {Math.Round(next)}%");
+    }
+
+    private void Overlay_MouseMove(object sender, MouseEventArgs e)
+    {
+        ShowChromeTemporarily();
+    }
+
+    private void Overlay_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        AdjustVolume(e.Delta > 0 ? 5 : -5);
+        e.Handled = true;
+    }
+
+    private void Overlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, RootGrid))
+        {
+            HidePopups();
+            var now = DateTime.UtcNow;
+            if ((now - _lastClickTime).TotalMilliseconds < 320)
+            {
+                FullscreenToggleRequested?.Invoke();
+                _lastClickTime = DateTime.MinValue;
+            }
+            else
+            {
+                _lastClickTime = now;
+                PlayPauseRequested?.Invoke();
+            }
+        }
+    }
+
+    private void Overlay_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        ShowChromeTemporarily();
+        switch (e.Key)
+        {
+            case Key.Space:
+            case Key.K:
+                PlayPauseRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case Key.Left:
+            case Key.J:
+                SeekRelativeRequested?.Invoke(-10);
+                ShowToast("↺ -10s");
+                e.Handled = true;
+                break;
+            case Key.Right:
+            case Key.L:
+                SeekRelativeRequested?.Invoke(30);
+                ShowToast("↻ +30s");
+                e.Handled = true;
+                break;
+            case Key.Up:
+                AdjustVolume(5);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                AdjustVolume(-5);
+                e.Handled = true;
+                break;
+            case Key.M:
+                MuteToggleRequested?.Invoke();
+                ShowToast(_isMuted ? "🔊 Audio activado" : "🔇 Silenciado");
+                e.Handled = true;
+                break;
+            case Key.F:
+                FullscreenToggleRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case Key.C:
+                CycleSubtitleTrack();
+                e.Handled = true;
+                break;
+            case Key.A:
+                CycleAudioTrack();
+                e.Handled = true;
+                break;
+            case Key.I:
+                if (_isMiniMode)
+                {
+                    ExpandRequested?.Invoke();
+                }
+                else
+                {
+                    MinimizeRequested?.Invoke();
+                }
+                e.Handled = true;
+                break;
+            case Key.PageDown:
+                JumpChapter(1);
+                e.Handled = true;
+                break;
+            case Key.PageUp:
+                JumpChapter(-1);
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                if (AnyPopupOpen())
+                {
+                    HidePopups();
+                }
+                else
+                {
+                    BackRequested?.Invoke();
+                }
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void BackButton_Click(object sender, RoutedEventArgs e) => BackRequested?.Invoke();
+    private void Stop_Click(object sender, RoutedEventArgs e) => BackRequested?.Invoke();
+    private void Minimize_Click(object sender, RoutedEventArgs e) => MinimizeRequested?.Invoke();
+    private void Expand_Click(object sender, RoutedEventArgs e) => ExpandRequested?.Invoke();
+    private void MiniOverlay_MouseEnter(object sender, MouseEventArgs e)
+    {
+        MiniControls.Visibility = Visibility.Visible;
+        MiniControls.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        MiniFrameBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14));
+    }
+
+    private void MiniOverlay_MouseLeave(object sender, MouseEventArgs e)
+    {
+        var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeOut.Completed += (_, _) =>
+        {
+            if (MiniControls.Opacity < 0.05) MiniControls.Visibility = Visibility.Collapsed;
+        };
+        MiniControls.BeginAnimation(OpacityProperty, fadeOut);
+        MiniFrameBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+    }
+    private void MiniOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount >= 2)
+        {
+            _isDraggingMini = false;
+            ExpandRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.OriginalSource is System.Windows.Controls.Primitives.ButtonBase)
+        {
+            return;
+        }
+
+        _isDraggingMini = true;
+        _miniDragStartScreen = PointToScreen(e.GetPosition(this));
+        MiniOverlayGrid.CaptureMouse();
+    }
+
+    private void MiniOverlay_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingMini)
+        {
+            return;
+        }
+
+        var currentScreen = PointToScreen(e.GetPosition(this));
+        var dx = currentScreen.X - _miniDragStartScreen.X;
+        var dy = currentScreen.Y - _miniDragStartScreen.Y;
+        if (Math.Abs(dx) < 1 && Math.Abs(dy) < 1)
+        {
+            return;
+        }
+
+        _miniDragStartScreen = currentScreen;
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget is not null)
+        {
+            var scale = source.CompositionTarget.TransformFromDevice;
+            var scaled = scale.Transform(new Point(dx, dy));
+            MiniDragRequested?.Invoke(scaled.X, scaled.Y);
+        }
+        else
+        {
+            MiniDragRequested?.Invoke(dx, dy);
+        }
+    }
+
+    private void MiniOverlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingMini)
+        {
+            return;
+        }
+
+        _isDraggingMini = false;
+        MiniOverlayGrid.ReleaseMouseCapture();
+        MiniDragEnded?.Invoke();
+    }
+    private void PlayPause_Click(object sender, RoutedEventArgs e) => PlayPauseRequested?.Invoke();
+    private void SeekBack_Click(object sender, RoutedEventArgs e)
+    {
+        SeekRelativeRequested?.Invoke(-10);
+        ShowToast("↺ -10s");
+    }
+    private void SeekForward_Click(object sender, RoutedEventArgs e)
+    {
+        SeekRelativeRequested?.Invoke(30);
+        ShowToast("↻ +30s");
+    }
+    private void Mute_Click(object sender, RoutedEventArgs e) => MuteToggleRequested?.Invoke();
+    private void Fullscreen_Click(object sender, RoutedEventArgs e) => FullscreenToggleRequested?.Invoke();
+    private void NextEpisode_Click(object sender, RoutedEventArgs e) => NextEpisodeRequested?.Invoke();
+    private void PrevEpisode_Click(object sender, RoutedEventArgs e) => PreviousEpisodeRequested?.Invoke();
+    private void SkipSegment_Click(object sender, RoutedEventArgs e) => SkipSegmentRequested?.Invoke();
+    private void CancelUpNext_Click(object sender, RoutedEventArgs e) => CancelUpNextRequested?.Invoke();
+
+    private void SpeedMenu_Click(object sender, RoutedEventArgs e) =>
+        TogglePopupAnimated(SpeedPopup, AudioPopup, SubPopup);
+
+    private void AudioMenu_Click(object sender, RoutedEventArgs e) =>
+        TogglePopupAnimated(AudioPopup, SpeedPopup, SubPopup);
+
+    private void SubMenu_Click(object sender, RoutedEventArgs e) =>
+        TogglePopupAnimated(SubPopup, SpeedPopup, AudioPopup);
+
+    private void SubDelayMinus_Click(object sender, RoutedEventArgs e)
+    {
+        _subDelaySeconds = Math.Round(_subDelaySeconds - 0.1, 2);
+        SubDelayText.Text = $"{_subDelaySeconds:+0.0;-0.0;0.0}s";
+        SubtitleDelayChanged?.Invoke(_subDelaySeconds);
+        ShowToast($"Subtítulos: {SubDelayText.Text}");
+    }
+
+    private void SubDelayPlus_Click(object sender, RoutedEventArgs e)
+    {
+        _subDelaySeconds = Math.Round(_subDelaySeconds + 0.1, 2);
+        SubDelayText.Text = $"{_subDelaySeconds:+0.0;-0.0;0.0}s";
+        SubtitleDelayChanged?.Invoke(_subDelaySeconds);
+        ShowToast($"Subtítulos: {SubDelayText.Text}");
+    }
+
+    private void SubScaleMinus_Click(object sender, RoutedEventArgs e)
+    {
+        _subScale = Math.Clamp(Math.Round(_subScale - 0.1, 2), 0.5, 2.5);
+        SubScaleText.Text = $"{Math.Round(_subScale * 100)}%";
+        SubtitleScaleChanged?.Invoke(_subScale);
+        ShowToast($"Tamaño sub: {SubScaleText.Text}");
+    }
+
+    private void SubScalePlus_Click(object sender, RoutedEventArgs e)
+    {
+        _subScale = Math.Clamp(Math.Round(_subScale + 0.1, 2), 0.5, 2.5);
+        SubScaleText.Text = $"{Math.Round(_subScale * 100)}%";
+        SubtitleScaleChanged?.Invoke(_subScale);
+        ShowToast($"Tamaño sub: {SubScaleText.Text}");
+    }
+
+    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_ignoreVolumeEvent)
+        {
+            _currentVolume = e.NewValue;
+            VolumeChangedRequested?.Invoke(e.NewValue);
+            MuteBtn.Content = e.NewValue <= 0.1 || _isMuted ? "🔇" : "🔊";
+        }
+    }
+
+    private void SeekBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateSeekBarVisual(_currentPosition);
+        RenderChapterMarkers();
+    }
+
+    private void SeekBar_MouseEnter(object sender, MouseEventArgs e)
+    {
+        SeekBarThumb.Width = 17;
+        SeekBarThumb.Height = 17;
+        SeekBarThumb.Margin = new Thickness(-8.5, 0, 0, 0);
+        if (_durationSeconds > 0)
+        {
+            SeekHoverTip.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void SeekBar_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingSeek)
+        {
+            SeekBarThumb.Width = 14;
+            SeekBarThumb.Height = 14;
+            SeekBarThumb.Margin = new Thickness(-7, 0, 0, 0);
+            SeekHoverTip.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SeekBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_durationSeconds <= 0)
+        {
+            return;
+        }
+
+        _isDraggingSeek = true;
+        SeekBarHitArea.CaptureMouse();
+        var target = GetSeekSecondsFromPoint(e.GetPosition(SeekBarHitArea));
+        _currentPosition = target;
+        UpdateSeekBarVisual(target);
+        CurrentTimeText.Text = FormatTime(target);
+        e.Handled = true;
+    }
+
+    private void SeekBar_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_durationSeconds <= 0)
+        {
+            return;
+        }
+
+        var pos = e.GetPosition(SeekBarHitArea);
+        var hoverSeconds = GetSeekSecondsFromPoint(pos);
+        var clampedX = Math.Clamp(pos.X, 0, SeekBarHitArea.ActualWidth);
+        SeekHoverTip.Visibility = Visibility.Visible;
+        SeekHoverTipText.Text = FormatTime(hoverSeconds);
+        SeekHoverTipTransform.X = clampedX;
+
+        if (_trickplayProvider is not null)
+        {
+            var bucket = (int)(hoverSeconds / 10);
+            if (bucket != _lastTrickplayIndex)
+            {
+                _lastTrickplayIndex = bucket;
+                _ = UpdateTrickplayAsync(hoverSeconds, bucket);
+            }
+        }
+        else
+        {
+            TrickplayFrame.Visibility = Visibility.Collapsed;
+        }
+
+        if (!_isDraggingSeek)
+        {
+            return;
+        }
+
+        _currentPosition = hoverSeconds;
+        UpdateSeekBarVisual(hoverSeconds);
+        CurrentTimeText.Text = FormatTime(hoverSeconds);
+        e.Handled = true;
+    }
+
+    private async Task UpdateTrickplayAsync(double seconds, int bucket)
+    {
+        if (_trickplayProvider is null) return;
+        try
+        {
+            var img = await _trickplayProvider(seconds);
+            if (bucket != _lastTrickplayIndex) return;
+            if (img is not null)
+            {
+                TrickplayImage.Source = img;
+                TrickplayFrame.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TrickplayFrame.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch
+        {
+            TrickplayFrame.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SeekBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingSeek)
+        {
+            return;
+        }
+
+        var target = GetSeekSecondsFromPoint(e.GetPosition(SeekBarHitArea));
+        _isDraggingSeek = false;
+        SeekBarHitArea.ReleaseMouseCapture();
+        _currentPosition = target;
+        UpdateSeekBarVisual(target);
+        CurrentTimeText.Text = FormatTime(target);
+        SeekAbsoluteRequested?.Invoke(target);
+        e.Handled = true;
+    }
+}

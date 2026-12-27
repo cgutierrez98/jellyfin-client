@@ -1,0 +1,782 @@
+<Window x:Class="JellyfinClient.Views.PlayerOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="#01000000"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        MouseMove="Overlay_MouseMove"
+        MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
+        PreviewMouseWheel="Overlay_PreviewMouseWheel"
+        PreviewKeyDown="Overlay_PreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="OsdIconBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2BFFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#99E50914"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="OsdChipBtn" TargetType="Button">
+            <Setter Property="Background" Value="#26FFFFFF"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#55FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TrackMenuItem" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#F2F4F8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#33E50914"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom Netflix Red Seek & Volume Slider -->
+        <Style x:Key="NetflixSlider" TargetType="Slider">
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="22" Background="Transparent" VerticalAlignment="Center">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="5" Background="#E50914" CornerRadius="2.5,0,0,2.5"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="5" Background="#55FFFFFF" CornerRadius="0,2.5,2.5,0"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb x:Name="SliderThumb" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse x:Name="Dot"
+                                                         Width="14" Height="14"
+                                                         Fill="#E50914"
+                                                         Stroke="#FFFFFF"
+                                                         StrokeThickness="1.5"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Dot" Property="Width" Value="17"/>
+                                                        <Setter TargetName="Dot" Property="Height" Value="17"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NetflixVolumeSlider" TargetType="Slider" BasedOn="{StaticResource NetflixSlider}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="18" Background="Transparent" VerticalAlignment="Center">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" Background="#FFFFFF" CornerRadius="2,0,0,2"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" Background="#4DFFFFFF" CornerRadius="0,2,2,0"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Width="12" Height="12" Fill="#FFFFFF"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid">
+        <!-- Top gradient bar -->
+        <Border x:Name="TopBar"
+                VerticalAlignment="Top"
+                Padding="24,18,24,48">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#D9000000" Offset="0"/>
+                    <GradientStop Color="#00000000" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Left"
+                        Style="{StaticResource OsdIconBtn}"
+                        Click="BackButton_Click"
+                        Margin="0,0,16,0"
+                        ToolTip="Volver (Esc)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="←" FontSize="20" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                        <TextBlock Text="Volver" FontSize="14" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource OsdIconBtn}"
+                            Content="↙ Mini"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            ToolTip="Minimizar reproductor para explorar la biblioteca (I)"
+                            Click="Minimize_Click"
+                            Margin="0,0,10,0"/>
+                    <Border Background="#33E50914"
+                            BorderBrush="#88E50914"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="10,4"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="DIRECT PLAY · MPV" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TitleText"
+                               Text="Reproduciendo..."
+                               FontSize="19"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="SubtitleText"
+                               Text=""
+                               FontSize="12.5"
+                               Foreground="#CBD5E1"
+                               Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Buffering indicator with pulsing dot -->
+        <Border x:Name="BufferingBadge"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="#CC0F0F0F"
+                BorderBrush="#44E50914"
+                BorderThickness="1"
+                CornerRadius="24"
+                Padding="20,10">
+            <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="BufferingDot" Width="10" Height="10" Fill="#E50914" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <Ellipse.Triggers>
+                        <EventTrigger RoutedEvent="Loaded">
+                            <BeginStoryboard>
+                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1.0" To="0.3" Duration="0:0:0.65"/>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+                    </Ellipse.Triggers>
+                </Ellipse>
+                <TextBlock Text="Cargando vídeo..." Foreground="#FFFFFF" FontSize="13.5" FontWeight="SemiBold"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Transient Action Toast (seek, volume, speed, pause) -->
+        <Border x:Name="ToastBadge"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Margin="0,0,0,90"
+                Background="#D9141414"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="18,9">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ToastTransform" Y="0"/>
+            </Border.RenderTransform>
+            <TextBlock x:Name="ToastText"
+                       Text=""
+                       Foreground="#FFFFFF"
+                       FontSize="15"
+                       FontWeight="Bold"/>
+        </Border>
+
+        <!-- Error Banner -->
+        <Border x:Name="ErrorBanner"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="560"
+                Background="#F2141414"
+                BorderBrush="#E50914"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="26">
+            <StackPanel>
+                <TextBlock Text="Motor de vídeo no disponible"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           Margin="0,0,0,8"/>
+                <TextBlock x:Name="ErrorMessageText"
+                           TextWrapping="Wrap"
+                           Foreground="#CBD5E1"
+                           FontSize="13.5"
+                           Margin="0,0,0,18"/>
+                <Button Content="Volver"
+                        Style="{StaticResource OsdIconBtn}"
+                        Background="#E50914"
+                        Foreground="#FFFFFF"
+                        FontWeight="Bold"
+                        Padding="18,8"
+                        HorizontalAlignment="Right"
+                        Click="BackButton_Click"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Skip Intro / Outro Floating Button (Netflix style) -->
+        <Button x:Name="SkipSegmentBtn"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,28,128"
+                Background="#E6FFFFFF"
+                Foreground="#000000"
+                FontSize="14"
+                FontWeight="Bold"
+                Padding="20,10"
+                BorderBrush="#44000000"
+                BorderThickness="1"
+                Cursor="Hand"
+                Content="Saltar intro  ⏭"
+                Click="SkipSegment_Click">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#FFFFFFFF"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+
+        <!-- Up Next Card -->
+        <Border x:Name="UpNextCard"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,28,128"
+                Width="330"
+                Background="#F2141414"
+                BorderBrush="#66E50914"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="18">
+            <StackPanel>
+                <TextBlock x:Name="UpNextHeaderText"
+                           Text="Siguiente episodio en 8s"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           Foreground="#E50914"
+                           Margin="0,0,0,4"/>
+                <TextBlock x:Name="UpNextTitleText"
+                           Text=""
+                           FontSize="15"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,0,0,14"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancelar"
+                            Style="{StaticResource OsdIconBtn}"
+                            Margin="0,0,8,0"
+                            Click="CancelUpNext_Click"/>
+                    <Button Content="▶ Reproducir ya"
+                            Style="{StaticResource OsdIconBtn}"
+                            Background="#FFFFFF"
+                            Foreground="#000000"
+                            FontWeight="Bold"
+                            Padding="14,7"
+                            Click="NextEpisode_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Speed Popup -->
+        <Border x:Name="SpeedPopup"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,238,108"
+                Width="150"
+                Background="#F5181818"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="8">
+            <StackPanel>
+                <TextBlock Text="VELOCIDAD" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="8,4,8,6"/>
+                <StackPanel x:Name="SpeedPanel"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Audio Track Menu Popup -->
+        <Border x:Name="AudioPopup"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,152,108"
+                MinWidth="240"
+                MaxWidth="360"
+                MaxHeight="290"
+                Background="#F5181818"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="8">
+            <StackPanel>
+                <TextBlock Text="PISTAS DE AUDIO (A)" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="8,4,8,6"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230">
+                    <StackPanel x:Name="AudioTracksPanel"/>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <!-- Subtitle Track Menu Popup -->
+        <Border x:Name="SubPopup"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,66,108"
+                MinWidth="280"
+                MaxWidth="390"
+                MaxHeight="380"
+                Background="#F5181818"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10">
+            <StackPanel>
+                <TextBlock Text="SUBTÍTULOS (C)" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="6,2,6,6"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="210">
+                    <StackPanel x:Name="SubTracksPanel"/>
+                </ScrollViewer>
+                <Border Height="1" Background="#2B2B2B" Margin="4,8"/>
+                <DockPanel Margin="4,2,4,6">
+                    <TextBlock Text="Retraso:" Foreground="#CBD5E1" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource OsdChipBtn}" Content="-100ms" Click="SubDelayMinus_Click" Margin="0,0,4,0"/>
+                        <TextBlock x:Name="SubDelayText" Text="0.0s" Foreground="#FFFFFF" FontSize="11.5" Width="44" TextAlignment="Center" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource OsdChipBtn}" Content="+100ms" Click="SubDelayPlus_Click" Margin="4,0,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Margin="4,2,4,2">
+                    <TextBlock Text="Tamaño:" Foreground="#CBD5E1" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource OsdChipBtn}" Content="A-" Click="SubScaleMinus_Click" Margin="0,0,4,0"/>
+                        <TextBlock x:Name="SubScaleText" Text="100%" Foreground="#FFFFFF" FontSize="11.5" Width="44" TextAlignment="Center" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource OsdChipBtn}" Content="A+" Click="SubScalePlus_Click" Margin="4,0,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Bottom controls gradient -->
+        <Border x:Name="BottomBar"
+                VerticalAlignment="Bottom"
+                Padding="26,56,26,18">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#00000000" Offset="0"/>
+                    <GradientStop Color="#E8000000" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <StackPanel>
+                <!-- Progress Row -->
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CurrentTimeText"
+                               Grid.Column="0"
+                               Text="00:00"
+                               Foreground="#FFFFFF"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,14,0"/>
+                    <Grid x:Name="SeekBarHitArea"
+                          Grid.Column="1"
+                          Height="26"
+                          Background="#01000000"
+                          Cursor="Hand"
+                          VerticalAlignment="Center"
+                          SizeChanged="SeekBar_SizeChanged"
+                          MouseLeftButtonDown="SeekBar_MouseLeftButtonDown"
+                          MouseMove="SeekBar_MouseMove"
+                          MouseLeftButtonUp="SeekBar_MouseLeftButtonUp"
+                          MouseEnter="SeekBar_MouseEnter"
+                          MouseLeave="SeekBar_MouseLeave">
+                        <Border Height="5"
+                                CornerRadius="2.5"
+                                Background="#55FFFFFF"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"/>
+                        <Border x:Name="SeekBarFill"
+                                Height="5"
+                                Width="0"
+                                HorizontalAlignment="Left"
+                                CornerRadius="2.5"
+                                Background="#E50914"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"/>
+                        <Canvas x:Name="ChapterMarkersCanvas"
+                                Height="5"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"/>
+                        <Ellipse x:Name="SeekBarThumb"
+                                 Width="14"
+                                 Height="14"
+                                 Fill="#E50914"
+                                 Stroke="#FFFFFF"
+                                 StrokeThickness="1.5"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 Margin="-7,0,0,0"
+                                 IsHitTestVisible="False">
+                            <Ellipse.RenderTransform>
+                                <TranslateTransform x:Name="SeekBarThumbTransform" X="0"/>
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                        <Border x:Name="SeekHoverTip"
+                                Visibility="Collapsed"
+                                Background="#EE141414"
+                                BorderBrush="#55FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="5"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Bottom"
+                                Margin="-26,0,0,22"
+                                IsHitTestVisible="False">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="SeekHoverTipTransform" X="0"/>
+                            </Border.RenderTransform>
+                            <StackPanel>
+                                <Border x:Name="TrickplayFrame"
+                                        Visibility="Collapsed"
+                                        Width="160"
+                                        Height="90"
+                                        CornerRadius="3"
+                                        ClipToBounds="True"
+                                        Margin="0,0,0,4"
+                                        Background="#000000">
+                                    <Image x:Name="TrickplayImage" Stretch="UniformToFill"/>
+                                </Border>
+                                <TextBlock x:Name="SeekHoverTipText"
+                                           Text="00:00"
+                                           Foreground="#FFFFFF"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <TextBlock x:Name="TotalTimeText"
+                               Grid.Column="2"
+                               Text="00:00"
+                               Foreground="#B3B3B3"
+                               FontSize="12.5"
+                               VerticalAlignment="Center"
+                               Margin="14,0,0,0"/>
+                </Grid>
+
+                <!-- Buttons Row -->
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PlayPauseBtn"
+                                Style="{StaticResource OsdIconBtn}"
+                                Width="46" Height="38"
+                                FontSize="17"
+                                Content="❚❚"
+                                ToolTip="Reproducir / Pausar (Espacio)"
+                                Click="PlayPause_Click"
+                                Margin="0,0,2,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Width="38" Height="38"
+                                FontSize="13"
+                                Content="■"
+                                ToolTip="Detener reproducción (Esc)"
+                                Click="Stop_Click"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="↺ 10s"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                ToolTip="Retroceder 10s (←)"
+                                Click="SeekBack_Click"
+                                Margin="0,0,2,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="↻ 30s"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                ToolTip="Avanzar 30s (→)"
+                                Click="SeekForward_Click"
+                                Margin="0,0,10,0"/>
+
+                        <Button x:Name="MuteBtn"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="🔊"
+                                ToolTip="Silenciar (M)"
+                                Click="Mute_Click"
+                                Margin="0,0,4,0"/>
+                        <Slider x:Name="VolumeSlider"
+                                Style="{StaticResource NetflixVolumeSlider}"
+                                Width="96"
+                                Minimum="0"
+                                Maximum="100"
+                                Value="100"
+                                VerticalAlignment="Center"
+                                ValueChanged="VolumeSlider_ValueChanged"/>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PrevEpisodeBtn"
+                                Visibility="Collapsed"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="⏮ Anterior"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                Click="PrevEpisode_Click"
+                                Margin="0,0,2,0"/>
+                        <Button x:Name="NextEpisodeBtn"
+                                Visibility="Collapsed"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="Siguiente ⏭"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                Click="NextEpisode_Click"
+                                Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedBtn"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="1x"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                ToolTip="Velocidad de reproducción"
+                                Click="SpeedMenu_Click"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="Audio"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                ToolTip="Pistas de audio (A)"
+                                Click="AudioMenu_Click"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="Subtítulos"
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                ToolTip="Subtítulos (C)"
+                                Click="SubMenu_Click"
+                                Margin="0,0,6,0"/>
+                        <Button x:Name="FullscreenBtn"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="⛶"
+                                FontSize="18"
+                                ToolTip="Pantalla completa (F)"
+                                Click="Fullscreen_Click"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+        <!-- Mini-Player Compact Overlay -->
+        <Grid x:Name="MiniOverlayGrid"
+              Visibility="Collapsed"
+              Background="#01000000"
+              TextOptions.TextFormattingMode="Display"
+              MouseEnter="MiniOverlay_MouseEnter"
+              MouseLeave="MiniOverlay_MouseLeave"
+              MouseLeftButtonDown="MiniOverlay_MouseLeftButtonDown"
+              MouseMove="MiniOverlay_MouseMove"
+              MouseLeftButtonUp="MiniOverlay_MouseLeftButtonUp">
+            <!-- Outer crisp frame (highlights red on hover) -->
+            <Border x:Name="MiniFrameBorder" BorderBrush="#80FFFFFF" BorderThickness="1.5" CornerRadius="6" IsHitTestVisible="False"/>
+
+            <!-- Hover Controls with cinematic top/bottom gradients -->
+            <Grid x:Name="MiniControls" Visibility="Collapsed" Opacity="0">
+                <Border VerticalAlignment="Top" Padding="8,6,8,20">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#CC000000" Offset="0"/>
+                            <GradientStop Color="#00000000" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="✕"
+                                FontSize="12"
+                                Padding="7,4"
+                                ToolTip="Cerrar reproductor"
+                                Click="BackButton_Click"/>
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="⤢"
+                                FontSize="13"
+                                Padding="7,4"
+                                Margin="0,0,2,0"
+                                ToolTip="Expandir reproductor (I)"
+                                Click="Expand_Click"/>
+                        <Button x:Name="MiniMuteBtn"
+                                DockPanel.Dock="Right"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="🔊"
+                                FontSize="12"
+                                Padding="6,4"
+                                Margin="0,0,2,0"
+                                ToolTip="Silenciar (M)"
+                                Click="Mute_Click"/>
+                        <TextBlock x:Name="MiniTitleText"
+                                   Text=""
+                                   Foreground="#FFFFFF"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   Margin="4,0,6,0"/>
+                    </DockPanel>
+                </Border>
+
+                <Button x:Name="MiniPlayPauseBtn"
+                        Style="{StaticResource OsdIconBtn}"
+                        Content="❚❚"
+                        FontSize="19"
+                        Width="48"
+                        Height="48"
+                        Background="#BF000000"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Click="PlayPause_Click"/>
+
+                <Border VerticalAlignment="Bottom" Height="22">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00000000" Offset="0"/>
+                            <GradientStop Color="#B3000000" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+            </Grid>
+
+            <!-- Thin Red Progress Bar at bottom edge -->
+            <ProgressBar x:Name="MiniProgressBar"
+                         VerticalAlignment="Bottom"
+                         Height="3.5"
+                         Minimum="0"
+                         Maximum="100"
+                         Value="0"
+                         Foreground="#E50914"
+                         Background="#66000000"
+                         BorderThickness="0"
+                         IsHitTestVisible="False"/>
+        </Grid>
+    </Grid>
+</Window>

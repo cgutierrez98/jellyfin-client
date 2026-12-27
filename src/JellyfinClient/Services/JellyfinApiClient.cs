@@ -1,0 +1,565 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using JellyfinClient.Models;
+
+namespace JellyfinClient.Services;
+
+public sealed class JellyfinApiClient : IDisposable
+{
+    public const string ClientName = "JellyfinClient";
+    public const string ClientVersion = "1.0.0";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly HttpClient _http;
+    private string _serverUrl = string.Empty;
+    private string _userId = string.Empty;
+    private string _accessToken = string.Empty;
+    private string _deviceId = Guid.NewGuid().ToString("N");
+
+    public JellyfinApiClient(HttpMessageHandler? handler = null)
+    {
+        if (handler is null)
+        {
+            var sockets = new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            };
+            _http = new HttpClient(sockets);
+        }
+        else
+        {
+            _http = new HttpClient(handler);
+        }
+        _http.Timeout = TimeSpan.FromSeconds(20);
+        _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+    }
+
+    public event Action? SessionExpired;
+
+    public string ServerUrl => _serverUrl;
+    public string UserId => _userId;
+    public string AccessToken => _accessToken;
+    public string DeviceId => _deviceId;
+
+    public static string NormalizeServerUrl(string rawUrl)
+    {
+        var trimmed = (rawUrl ?? string.Empty).Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return string.Empty;
+        }
+
+        if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = "http://" + trimmed;
+        }
+
+        return trimmed;
+    }
+
+    public void ConfigureSession(SessionData session)
+    {
+        _serverUrl = NormalizeServerUrl(session.ServerUrl);
+        _userId = session.UserId;
+        _accessToken = session.AccessToken;
+        _deviceId = string.IsNullOrWhiteSpace(session.DeviceId)
+            ? Guid.NewGuid().ToString("N")
+            : session.DeviceId;
+        UpdateAuthorizationHeader();
+    }
+
+    public string BuildAuthorizationHeader()
+    {
+        var baseHeader =
+            $"MediaBrowser Client=\"{ClientName}\", Device=\"{Environment.MachineName}\", DeviceId=\"{_deviceId}\", Version=\"{ClientVersion}\"";
+
+        if (!string.IsNullOrWhiteSpace(_accessToken))
+        {
+            return $"{baseHeader}, Token=\"{_accessToken}\"";
+        }
+
+        return baseHeader;
+    }
+
+    private void UpdateAuthorizationHeader()
+    {
+        _http.DefaultRequestHeaders.Remove("Authorization");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", BuildAuthorizationHeader());
+    }
+
+    public async Task<AuthResponse> AuthenticateByNameAsync(
+        string serverUrl,
+        string username,
+        string password,
+        string deviceId,
+        CancellationToken ct = default)
+    {
+        _serverUrl = NormalizeServerUrl(serverUrl);
+        _deviceId = string.IsNullOrWhiteSpace(deviceId) ? Guid.NewGuid().ToString("N") : deviceId;
+        _accessToken = string.Empty;
+        _userId = string.Empty;
+        UpdateAuthorizationHeader();
+
+        if (string.IsNullOrWhiteSpace(_serverUrl))
+        {
+            throw new ArgumentException("Introduce la URL del servidor Jellyfin.");
+        }
+
+        var url = $"{_serverUrl}/Users/AuthenticateByName";
+        var payload = new AuthRequest { Username = username, Pw = password };
+        using var response = await _http.PostAsJsonAsync(url, payload, JsonOptions, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var status = (int)response.StatusCode;
+            throw status is 401 or 403
+                ? new InvalidOperationException("Usuario o contraseña incorrectos.")
+                : new InvalidOperationException($"El servidor respondió con HTTP {status}.");
+        }
+
+        var auth = await response.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions, ct)
+                   ?? throw new InvalidOperationException("Respuesta vacía del servidor.");
+
+        _accessToken = auth.AccessToken;
+        _userId = auth.User?.Id ?? string.Empty;
+        UpdateAuthorizationHeader();
+        return auth;
+    }
+
+    public async Task<List<BaseItemDto>> GetViewsAsync(CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Users/{_userId}/Views";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        return items
+            .Where(i => string.IsNullOrWhiteSpace(i.CollectionType) ||
+                        i.CollectionType is "movies" or "tvshows" or "boxsets" or "homevideos" or "mixed")
+            .ToList();
+    }
+
+    public async Task<List<BaseItemDto>> GetResumeItemsAsync(int limit = 16, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items/Resume?Limit={limit}&Recursive=true&Fields=Overview,Genres,MediaSources,PrimaryImageAspectRatio&MediaTypes=Video";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetNextUpAsync(int limit = 16, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Shows/NextUp?UserId={Uri.EscapeDataString(_userId)}&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio&EnableRewatching=false";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetLatestItemsAsync(string parentId, int limit = 16, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items/Latest?ParentId={Uri.EscapeDataString(parentId)}&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio&IncludeItemTypes=Movie,Series";
+        var items = await GetJsonSafeAsync<List<BaseItemDto>>(url, ct) ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<ItemsResponse> GetLibraryItemsPageAsync(
+        string parentId,
+        string sortBy = "SortName",
+        string sortOrder = "Ascending",
+        int limit = 120,
+        int startIndex = 0,
+        string? filter = null,
+        string? genre = null,
+        CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?ParentId={Uri.EscapeDataString(parentId)}&IncludeItemTypes=Movie,Series&Recursive=true&SortBy={Uri.EscapeDataString(sortBy)}&SortOrder={Uri.EscapeDataString(sortOrder)}&StartIndex={startIndex}&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            url += $"&Filters={Uri.EscapeDataString(filter)}";
+        }
+        if (!string.IsNullOrWhiteSpace(genre) && !string.Equals(genre, "Todos", StringComparison.OrdinalIgnoreCase))
+        {
+            url += $"&Genres={Uri.EscapeDataString(genre)}";
+        }
+
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct) ?? new ItemsResponse();
+        PopulateImageUrls(result.Items);
+        return result;
+    }
+
+    public async Task<List<string>> GetGenresAsync(string parentId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Genres?UserId={Uri.EscapeDataString(_userId)}&ParentId={Uri.EscapeDataString(parentId)}&SortBy=SortName&SortOrder=Ascending";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        return result?.Items.Select(i => i.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+               ?? new List<string>();
+    }
+
+    public async Task<List<MediaSegmentDto>> GetMediaSegmentsAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        try
+        {
+            var url = $"{_serverUrl}/MediaSegments/{Uri.EscapeDataString(itemId)}?includeSegmentTypes=Intro,Outro,Recap";
+            var result = await GetJsonSafeAsync<MediaSegmentsResponse>(url, ct);
+            return result?.Items ?? new List<MediaSegmentDto>();
+        }
+        catch
+        {
+            // Server may be < 10.10 or have no segments plugin.
+            return new List<MediaSegmentDto>();
+        }
+    }
+
+    public async Task<List<BaseItemDto>> GetLibraryItemsAsync(
+        string parentId,
+        string sortBy = "SortName",
+        string sortOrder = "Ascending",
+        int limit = 200,
+        int startIndex = 0,
+        CancellationToken ct = default)
+    {
+        var page = await GetLibraryItemsPageAsync(parentId, sortBy, sortOrder, limit, startIndex, ct: ct);
+        return page.Items;
+    }
+
+    public async Task<List<BaseItemDto>> SearchAsync(string query, int limit = 40, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return new List<BaseItemDto>();
+        }
+
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?SearchTerm={Uri.EscapeDataString(query.Trim())}&IncludeItemTypes=Movie,Series,Episode&Recursive=true&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<BaseItemDto> GetItemAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Users/{_userId}/Items/{Uri.EscapeDataString(itemId)}?Fields=Overview,Genres,MediaSources,MediaStreams,PrimaryImageAspectRatio,Trickplay";
+        var item = await GetJsonSafeAsync<BaseItemDto>(url, ct)
+                   ?? throw new InvalidOperationException("No se pudo obtener la información del elemento.");
+        PopulateImageUrls(item);
+        return item;
+    }
+
+    public async Task<List<BaseItemDto>> GetSeasonsAsync(string seriesId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Shows/{Uri.EscapeDataString(seriesId)}/Seasons?UserId={Uri.EscapeDataString(_userId)}&Fields=PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetEpisodesAsync(string seriesId, string? seasonId = null, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Shows/{Uri.EscapeDataString(seriesId)}/Episodes?UserId={Uri.EscapeDataString(_userId)}&Fields=Overview,MediaSources,MediaStreams,PrimaryImageAspectRatio";
+        if (!string.IsNullOrWhiteSpace(seasonId))
+        {
+            url += $"&SeasonId={Uri.EscapeDataString(seasonId)}";
+        }
+
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetSimilarItemsAsync(string itemId, int limit = 12, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Items/{Uri.EscapeDataString(itemId)}/Similar?UserId={Uri.EscapeDataString(_userId)}&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<(BaseItemDto? Previous, BaseItemDto? Next)> GetAdjacentEpisodesAsync(BaseItemDto currentEpisode, CancellationToken ct = default)
+    {
+        if (!currentEpisode.IsEpisode || string.IsNullOrWhiteSpace(currentEpisode.SeriesId))
+        {
+            return (null, null);
+        }
+
+        var episodes = await GetEpisodesAsync(currentEpisode.SeriesId, ct: ct);
+        var idx = episodes.FindIndex(e => string.Equals(e.Id, currentEpisode.Id, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0)
+        {
+            return (null, null);
+        }
+
+        var prev = idx > 0 ? episodes[idx - 1] : null;
+        var next = idx + 1 < episodes.Count ? episodes[idx + 1] : null;
+        return (prev, next);
+    }
+
+    public async Task<BaseItemDto?> GetPreviousEpisodeAsync(BaseItemDto currentEpisode, CancellationToken ct = default)
+    {
+        if (!currentEpisode.IsEpisode || string.IsNullOrWhiteSpace(currentEpisode.SeriesId))
+        {
+            return null;
+        }
+
+        var episodes = await GetEpisodesAsync(currentEpisode.SeriesId, ct: ct);
+        var idx = episodes.FindIndex(e => string.Equals(e.Id, currentEpisode.Id, StringComparison.OrdinalIgnoreCase));
+        if (idx > 0)
+        {
+            return episodes[idx - 1];
+        }
+
+        return null;
+    }
+
+    public async Task<BaseItemDto?> GetSeriesNextUpAsync(string seriesId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Shows/NextUp?UserId={Uri.EscapeDataString(_userId)}&SeriesId={Uri.EscapeDataString(seriesId)}&Limit=1&Fields=Overview,MediaSources,MediaStreams,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var item = result?.Items.FirstOrDefault();
+        if (item is not null)
+        {
+            PopulateImageUrls(item);
+        }
+        return item;
+    }
+
+    public List<(string Url, string? Title, string? Lang)> GetExternalSubtitleUrls(BaseItemDto item, string? mediaSourceId = null)
+    {
+        var result = new List<(string Url, string? Title, string? Lang)>();
+        if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(_accessToken))
+        {
+            return result;
+        }
+
+        var source = item.MediaSources.FirstOrDefault(s => mediaSourceId is null || s.Id == mediaSourceId)
+                     ?? item.MediaSources.FirstOrDefault();
+        var streams = source?.MediaStreams is { Count: > 0 } ? source.MediaStreams : item.MediaStreams;
+        var msId = source?.Id ?? mediaSourceId ?? item.Id;
+
+        foreach (var s in streams)
+        {
+            if (s.IsExternal && string.Equals(s.Type, "Subtitle", StringComparison.OrdinalIgnoreCase))
+            {
+                var ext = NormalizeSubtitleExtension(s.Codec);
+                var url =
+                    $"{_serverUrl}/Videos/{Uri.EscapeDataString(item.Id)}/{Uri.EscapeDataString(msId)}/Subtitles/{s.Index}/Stream.{ext}?api_key={Uri.EscapeDataString(_accessToken)}";
+                result.Add((url, s.DisplayTitle ?? s.Title, s.Language));
+            }
+        }
+
+        return result;
+    }
+
+    private static string NormalizeSubtitleExtension(string? codec)
+    {
+        return (codec ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "subrip" or "srt" => "srt",
+            "ass" => "ass",
+            "ssa" => "ssa",
+            "webvtt" or "vtt" => "vtt",
+            "pgssub" or "pgs" => "sup",
+            _ => "srt"
+        };
+    }
+
+    private async Task<T?> GetJsonSafeAsync<T>(string url, CancellationToken ct)
+    {
+        using var response = await _http.GetAsync(url, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            SessionExpired?.Invoke();
+            throw new InvalidOperationException("La sesión ha caducado. Vuelve a iniciar sesión.");
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct);
+    }
+
+    public async Task<BaseItemDto?> GetNextEpisodeAsync(BaseItemDto currentEpisode, CancellationToken ct = default)
+    {
+        if (!currentEpisode.IsEpisode || string.IsNullOrWhiteSpace(currentEpisode.SeriesId))
+        {
+            return null;
+        }
+
+        var episodes = await GetEpisodesAsync(currentEpisode.SeriesId, ct: ct);
+        var idx = episodes.FindIndex(e => string.Equals(e.Id, currentEpisode.Id, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0 && idx + 1 < episodes.Count)
+        {
+            return episodes[idx + 1];
+        }
+
+        return null;
+    }
+
+    public string GetTrickplayTileUrl(string itemId, int width, int tileIndex, string? mediaSourceId = null)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Videos/{Uri.EscapeDataString(itemId)}/Trickplay/{width}/{tileIndex}.jpg?api_key={Uri.EscapeDataString(_accessToken)}";
+        if (!string.IsNullOrWhiteSpace(mediaSourceId))
+        {
+            url += $"&mediaSourceId={Uri.EscapeDataString(mediaSourceId)}";
+        }
+        return url;
+    }
+
+    public string GetDirectPlayUrl(string itemId, string? mediaSourceId = null)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Videos/{Uri.EscapeDataString(itemId)}/stream?static=true&api_key={Uri.EscapeDataString(_accessToken)}";
+        if (!string.IsNullOrWhiteSpace(mediaSourceId))
+        {
+            url += $"&MediaSourceId={Uri.EscapeDataString(mediaSourceId)}";
+        }
+
+        return url;
+    }
+
+    public string GetImageUrl(string itemId, string imageType = "Primary", int maxWidth = 420, string? tag = null)
+    {
+        if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(itemId))
+        {
+            return string.Empty;
+        }
+
+        var url = $"{_serverUrl}/Items/{Uri.EscapeDataString(itemId)}/Images/{imageType}?maxWidth={maxWidth}&quality=90";
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            url += $"&tag={Uri.EscapeDataString(tag)}";
+        }
+
+        return url;
+    }
+
+    public void PopulateImageUrls(IEnumerable<BaseItemDto> items)
+    {
+        foreach (var item in items)
+        {
+            PopulateImageUrls(item);
+        }
+    }
+
+    public void PopulateImageUrls(BaseItemDto item)
+    {
+        if (item.ImageTags.TryGetValue("Primary", out var primaryTag))
+        {
+            item.PosterUrl = GetImageUrl(item.Id, "Primary", 420, primaryTag);
+        }
+        else if (item.IsEpisode && !string.IsNullOrWhiteSpace(item.SeriesId))
+        {
+            item.PosterUrl = GetImageUrl(item.SeriesId, "Primary", 420, item.SeriesPrimaryImageTag);
+        }
+
+        if (item.BackdropImageTags.Count > 0)
+        {
+            item.BackdropUrl = GetImageUrl(item.Id, "Backdrop", 1600, item.BackdropImageTags[0]);
+        }
+        else if (!string.IsNullOrWhiteSpace(item.ParentBackdropItemId) && item.ParentBackdropImageTags.Count > 0)
+        {
+            item.BackdropUrl = GetImageUrl(item.ParentBackdropItemId, "Backdrop", 1600, item.ParentBackdropImageTags[0]);
+        }
+        else if (item.IsEpisode && !string.IsNullOrWhiteSpace(item.SeriesId))
+        {
+            item.BackdropUrl = GetImageUrl(item.SeriesId, "Backdrop", 1600);
+        }
+    }
+
+    public async Task ReportPlaybackStartAsync(PlaybackStartInfo info, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Playing", info, JsonOptions, ct);
+    }
+
+    public async Task ReportPlaybackProgressAsync(PlaybackProgressInfo info, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Playing/Progress", info, JsonOptions, ct);
+    }
+
+    public async Task ReportPlaybackStoppedAsync(PlaybackStopInfo info, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Playing/Stopped", info, JsonOptions, ct);
+    }
+
+    public async Task MarkPlayedAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.PostAsync($"{_serverUrl}/Users/{_userId}/PlayedItems/{Uri.EscapeDataString(itemId)}", null, ct);
+    }
+
+    public async Task MarkUnplayedAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.DeleteAsync($"{_serverUrl}/Users/{_userId}/PlayedItems/{Uri.EscapeDataString(itemId)}", ct);
+    }
+
+    public async Task<List<BaseItemDto>> GetFavoritesAsync(int limit = 100, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?Filters=IsFavorite&IncludeItemTypes=Movie,Series,Episode&Recursive=true&SortBy=SortName&SortOrder=Ascending&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task MarkFavoriteAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.PostAsync($"{_serverUrl}/Users/{_userId}/FavoriteItems/{Uri.EscapeDataString(itemId)}", null, ct);
+    }
+
+    public async Task UnmarkFavoriteAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        using var _ = await _http.DeleteAsync($"{_serverUrl}/Users/{_userId}/FavoriteItems/{Uri.EscapeDataString(itemId)}", ct);
+    }
+
+    private void EnsureAuthenticated()
+    {
+        if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(_userId) || string.IsNullOrWhiteSpace(_accessToken))
+        {
+            throw new InvalidOperationException("No hay una sesión activa de Jellyfin.");
+        }
+    }
+
+    public void Dispose()
+    {
+        _http.Dispose();
+    }
+}

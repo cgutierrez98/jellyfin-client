@@ -1,0 +1,1559 @@
+﻿using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using JellyfinClient.Models;
+using JellyfinClient.Services;
+using JellyfinClient.ViewModels;
+using JellyfinClient.Views;
+
+namespace JellyfinClient;
+
+public partial class MainWindow : Window
+{
+    private readonly JellyfinApiClient _api = new();
+    private readonly SessionStore _sessionStore = new();
+    private readonly MainViewModel _vm;
+    private readonly MpvController _mpv = new();
+    private readonly DispatcherTimer _progressReportTimer;
+    private readonly DispatcherTimer _upNextTimer;
+    private readonly DispatcherTimer _globalToastTimer;
+
+    private PlayerOverlayWindow? _overlay;
+    private BaseItemDto? _playingItem;
+    private BaseItemDto? _nextEpisode;
+    private BaseItemDto? _previousEpisode;
+    private List<MediaSegmentDto> _mediaSegments = new();
+    private MediaSegmentDto? _activeSegment;
+    private List<MpvTrack> _lastTracks = new();
+    private string? _playingMediaSourceId;
+    private double _currentPosition;
+    private double _currentDuration;
+    private double _pendingResumeSeconds;
+    private long _lastPositionUiTick;
+    private bool _isPaused;
+    private bool _isMuted;
+    private bool _isMiniPlayer;
+    private bool _isDraggingDockSeek;
+    private bool _ignoreDockVolume;
+    private double _volume = 100;
+    private bool _isFullscreen;
+    private WindowState _previousWindowState;
+    private WindowStyle _previousWindowStyle;
+    private ResizeMode _previousResizeMode;
+    private Rect _previousBounds;
+    private int _upNextCountdown;
+    private bool _upNextCancelled;
+    private bool _eofHandled;
+    private bool _preferredTracksApplied;
+    private bool _isClosingComplete;
+    private string _pageBeforePlayer = "Home";
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _vm = new MainViewModel(_api, _sessionStore);
+        DataContext = _vm;
+
+        _vm.PlayItemRequested += async (item, startSec) => await StartPlaybackAsync(item, startSec);
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.CurrentPage))
+            {
+                Dispatcher.BeginInvoke(AnimatePageTransition);
+            }
+            else if (e.PropertyName == nameof(MainViewModel.StatusMessage) && !string.IsNullOrWhiteSpace(_vm.StatusMessage))
+            {
+                Dispatcher.BeginInvoke(() => ShowGlobalToast(_vm.StatusMessage));
+            }
+        };
+
+        _mpv.PositionChanged += pos => Dispatcher.BeginInvoke(() => OnMpvPositionChanged(pos));
+        _mpv.DurationChanged += dur => Dispatcher.BeginInvoke(() =>
+        {
+            _currentDuration = dur;
+            _overlay?.UpdatePosition(_currentPosition, _currentDuration);
+        });
+        _mpv.PauseChanged += paused => Dispatcher.BeginInvoke(() =>
+        {
+            _isPaused = paused;
+            if (paused) NativePower.AllowSleep();
+            else if (_vm.IsPlayerActive) NativePower.PreventSleep();
+            _vm.MiniPlayPauseGlyph = paused ? "▶" : "❚❚";
+            _overlay?.UpdatePaused(paused);
+            _ = ReportProgressSafeAsync();
+        });
+        _mpv.VolumeChanged += vol => Dispatcher.BeginInvoke(() =>
+        {
+            _volume = vol;
+            _vm.Session.Volume = vol;
+            _ignoreDockVolume = true;
+            DockVolumeSlider.Value = Math.Clamp(vol, 0, 100);
+            _ignoreDockVolume = false;
+            _overlay?.UpdateVolume(_volume, _isMuted);
+        });
+        _mpv.MuteChanged += muted => Dispatcher.BeginInvoke(() =>
+        {
+            _isMuted = muted;
+            _overlay?.UpdateVolume(_volume, _isMuted);
+        });
+        _mpv.TracksChanged += tracks => Dispatcher.BeginInvoke(() =>
+        {
+            _lastTracks = tracks;
+            _overlay?.UpdateTracks(tracks);
+            if (!_preferredTracksApplied && tracks.Count > 0)
+            {
+                _preferredTracksApplied = true;
+                ApplyPreferredTrackLanguages(tracks);
+            }
+        });
+        _mpv.ChaptersChanged += chapters => Dispatcher.BeginInvoke(() =>
+        {
+            _overlay?.UpdateChapters(chapters);
+            // Fallback: use MKV chapter titles (OP/ED/Intro/Credits/Outro) if server has no MediaSegments
+            if (_mediaSegments.Count == 0 && chapters.Count > 0)
+            {
+                var fallback = MpvController.ChaptersToSegments(chapters, _currentDuration);
+                if (fallback.Count > 0)
+                {
+                    _mediaSegments = fallback;
+                }
+            }
+        });
+        _mpv.BufferingChanged += buffering => Dispatcher.BeginInvoke(() => _overlay?.ShowBuffering(buffering));
+        _mpv.SpeedChanged += spd => Dispatcher.BeginInvoke(() => _overlay?.UpdateSpeed(spd));
+        _mpv.PlaybackStarted += () => Dispatcher.BeginInvoke(async () =>
+        {
+            _overlay?.ShowBuffering(false);
+
+            // Load external subtitle files (.srt / .ass) registered in Jellyfin
+            if (_playingItem is not null)
+            {
+                foreach (var (subUrl, subTitle, subLang) in _api.GetExternalSubtitleUrls(_playingItem, _playingMediaSourceId))
+                {
+                    await _mpv.AddSubtitleFileAsync(subUrl, subTitle, subLang);
+                }
+            }
+
+            if (_pendingResumeSeconds > 2)
+            {
+                var target = _pendingResumeSeconds;
+                _pendingResumeSeconds = 0;
+                // Wait briefly for stream metadata, then guarantee mpv is at the saved timestamp
+                await Task.Delay(250);
+                if (_currentPosition < target - 3)
+                {
+                    await _mpv.SeekAbsoluteAsync(target);
+                }
+                _overlay?.ShowToast($"Reanudando en {FormatShortTime(target)}");
+            }
+        });
+        _mpv.EofReached += _ => Dispatcher.BeginInvoke(() => OnEofReached());
+        _mpv.ErrorOccurred += msg => Dispatcher.BeginInvoke(() => _overlay?.ShowError(msg));
+
+        _progressReportTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _progressReportTimer.Tick += async (_, _) => await ReportProgressSafeAsync();
+
+        _upNextTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _upNextTimer.Tick += async (_, _) => await OnUpNextTickAsync();
+
+        _globalToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
+        _globalToastTimer.Tick += (_, _) =>
+        {
+            _globalToastTimer.Stop();
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            fade.Completed += (_, _) =>
+            {
+                if (GlobalToast.Opacity < 0.05) GlobalToast.Visibility = Visibility.Collapsed;
+            };
+            GlobalToast.BeginAnimation(OpacityProperty, fade);
+        };
+    }
+
+    private void ShowGlobalToast(string message)
+    {
+        GlobalToastText.Text = message;
+        GlobalToast.Visibility = Visibility.Visible;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        GlobalToast.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        GlobalToastTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        _globalToastTimer.Stop();
+        _globalToastTimer.Start();
+    }
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        EnableDarkTitleBar();
+        var s = _vm.Session;
+        if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
+        {
+            Width = s.WindowWidth.Value;
+            Height = s.WindowHeight.Value;
+        }
+        if (s.WindowLeft.HasValue && s.WindowTop.HasValue &&
+            s.WindowLeft.Value >= -200 && s.WindowTop.Value >= -200 &&
+            s.WindowLeft.Value < SystemParameters.VirtualScreenWidth - 100 &&
+            s.WindowTop.Value < SystemParameters.VirtualScreenHeight - 100)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = s.WindowLeft.Value;
+            Top = s.WindowTop.Value;
+        }
+        if (s.WindowMaximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+
+        _volume = Math.Clamp(s.Volume, 0, 100);
+        await _vm.InitializeAsync();
+    }
+
+    private async void LoginButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _vm.LoginAsync(LoginPasswordBox.Password);
+        LoginPasswordBox.Password = string.Empty;
+    }
+
+    private async void LoginPasswordBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            await _vm.LoginAsync(LoginPasswordBox.Password);
+            LoginPasswordBox.Password = string.Empty;
+        }
+    }
+
+    private async void SortCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || SortCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string tag)
+        {
+            return;
+        }
+
+        _vm.SelectedSort = tag;
+        await _vm.ReloadLibraryItemsAsync();
+        LibraryScrollViewer?.ScrollToTop();
+    }
+
+    private async void FilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || FilterCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string tag)
+        {
+            return;
+        }
+
+        _vm.SelectedFilter = tag;
+        await _vm.ReloadLibraryItemsAsync();
+        LibraryScrollViewer?.ScrollToTop();
+    }
+
+    private async void GenreCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || GenreCombo.SelectedItem is not string genre)
+        {
+            return;
+        }
+
+        _vm.SelectedGenre = genre;
+        await _vm.ReloadLibraryItemsAsync();
+        LibraryScrollViewer?.ScrollToTop();
+    }
+
+    private void EnsureOverlay()
+    {
+        if (_overlay is not null)
+        {
+            return;
+        }
+
+        _overlay = new PlayerOverlayWindow { Owner = this };
+        _overlay.BackRequested += async () => await StopPlaybackAndExitAsync();
+        _overlay.MinimizeRequested += MinimizePlayer;
+        _overlay.ExpandRequested += RestorePlayer;
+        _overlay.MiniDragRequested += OnMiniDragRequested;
+        _overlay.MiniDragEnded += SnapMiniPlayerToNearestCorner;
+        _overlay.PlayPauseRequested += async () => await _mpv.TogglePauseAsync();
+        _overlay.SeekAbsoluteRequested += async pos =>
+        {
+            await _mpv.SeekAbsoluteAsync(pos);
+            _currentPosition = pos;
+            await ReportProgressSafeAsync();
+        };
+        _overlay.SeekRelativeRequested += async delta => await _mpv.SeekRelativeAsync(delta);
+        _overlay.VolumeChangedRequested += async vol =>
+        {
+            _volume = vol;
+            await _mpv.SetVolumeAsync(vol);
+        };
+        _overlay.MuteToggleRequested += async () => await _mpv.ToggleMuteAsync();
+        _overlay.FullscreenToggleRequested += ToggleFullscreen;
+        _overlay.AudioTrackSelected += async id =>
+        {
+            await _mpv.SetAudioTrackAsync(id);
+            SaveCurrentSeriesTrackPref(audioId: id, subId: null);
+        };
+        _overlay.SubtitleTrackSelected += async id =>
+        {
+            await _mpv.SetSubtitleTrackAsync(id);
+            SaveCurrentSeriesTrackPref(audioId: null, subId: id);
+        };
+        _overlay.SpeedSelected += async speed => await _mpv.SetSpeedAsync(speed);
+        _overlay.SubtitleDelayChanged += async delay => await _mpv.SetSubtitleDelayAsync(delay);
+        _overlay.SubtitleScaleChanged += async scale => await _mpv.SetSubtitleScaleAsync(scale);
+        _overlay.NextEpisodeRequested += async () => await PlayNextEpisodeAsync();
+        _overlay.PreviousEpisodeRequested += async () => await PlayPreviousEpisodeAsync();
+        _overlay.SkipSegmentRequested += async () =>
+        {
+            if (_activeSegment is not null)
+            {
+                var target = _activeSegment.EndSeconds;
+                _activeSegment = null;
+                _overlay?.HideSkipSegment();
+                await _mpv.SeekAbsoluteAsync(target);
+                _overlay?.ShowToast("Saltando segmento ⏭");
+            }
+        };
+        _overlay.CancelUpNextRequested += () =>
+        {
+            _upNextCancelled = true;
+            _upNextTimer.Stop();
+            _overlay?.HideUpNext();
+        };
+    }
+
+    private async Task StartPlaybackAsync(BaseItemDto item, double startSeconds)
+    {
+        _pageBeforePlayer = _vm.CurrentPage;
+        _playingItem = item;
+        _playingMediaSourceId = _vm.DetailItem?.Id == item.Id && _vm.SelectedMediaSource is not null
+            ? _vm.SelectedMediaSource.Id
+            : item.MediaSources.FirstOrDefault()?.Id;
+        _currentPosition = startSeconds;
+        _pendingResumeSeconds = startSeconds > 2 ? startSeconds : 0;
+        _preferredTracksApplied = false;
+        _currentDuration = item.RunTimeTicks.HasValue ? TimeSpan.FromTicks(item.RunTimeTicks.Value).TotalSeconds : 0;
+        _eofHandled = false;
+        _upNextCancelled = false;
+        _upNextTimer.Stop();
+        _nextEpisode = null;
+        _previousEpisode = null;
+        _vm.HasPreviousEpisode = false;
+        _mediaSegments = new List<MediaSegmentDto>();
+        _activeSegment = null;
+        NativePower.PreventSleep();
+
+        _ = Task.Run(async () =>
+        {
+            var segments = await _api.GetMediaSegmentsAsync(item.Id);
+            Dispatcher.Invoke(() =>
+            {
+                if (_playingItem?.Id == item.Id)
+                {
+                    _mediaSegments = segments;
+                }
+            });
+        });
+
+        _vm.IsPlayerActive = true;
+        _vm.MiniTitle = item.CardTitle;
+        _vm.MiniSubtitle = item.IsEpisode && !string.IsNullOrWhiteSpace(item.CardLine3)
+            ? $"{item.CardLine3} · {item.Name}"
+            : item.CardLine2;
+        _vm.MiniPosterUrl = item.PosterUrl;
+        _vm.HasNextEpisode = false;
+        _vm.MiniPlayPauseGlyph = "❚❚";
+        ApplyFullPlayerLayout();
+        TopNavBar.Visibility = Visibility.Collapsed;
+        SidebarBorder.Visibility = Visibility.Collapsed;
+
+        EnsureOverlay();
+        _overlay!.SetMiniMode(false);
+        _overlay.HideUpNext();
+        _overlay.HidePopups();
+        _overlay.Show();
+        SyncOverlayBounds();
+
+        // Lookup next & previous episode in background
+        if (item.IsEpisode)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var (prev, next) = await _api.GetAdjacentEpisodesAsync(item);
+                    Dispatcher.Invoke(() =>
+                    {
+                        _nextEpisode = next;
+                        _previousEpisode = prev;
+                        if (_playingItem?.Id == item.Id)
+                        {
+                            _vm.HasNextEpisode = next is not null;
+                            _vm.HasPreviousEpisode = prev is not null;
+                            _overlay?.SetMediaInfo(item.DisplayTitle, item.SubtitleText, next is not null, prev is not null);
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn($"Error buscando episodios adyacentes: {ex.Message}");
+                }
+            });
+        }
+
+        _overlay.SetMediaInfo(item.DisplayTitle, item.SubtitleText, _nextEpisode is not null);
+        _overlay.SetTrickplayProvider(CreateTrickplayProvider(item, _playingMediaSourceId));
+        _overlay.ShowBuffering(true);
+        _overlay.UpdateVolume(_volume, _isMuted);
+        _overlay.UpdateSpeed(1.0);
+        _overlay.UpdatePosition(startSeconds, _currentDuration);
+
+        // Wait a layout tick so MpvHost creates its native HWND
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+
+        if (!_mpv.IsRunning)
+        {
+            var started = await _mpv.StartAsync(MpvSurface.NativeHandle, _vm.Session.CustomMpvPath, _volume);
+            if (!started)
+            {
+                return;
+            }
+        }
+
+        var directUrl = _api.GetDirectPlayUrl(item.Id, _playingMediaSourceId);
+        await _mpv.LoadUrlAsync(directUrl, startSeconds, item.DisplayTitle);
+        _progressReportTimer.Start();
+
+        try
+        {
+            await _api.ReportPlaybackStartAsync(new PlaybackStartInfo
+            {
+                ItemId = item.Id,
+                MediaSourceId = _playingMediaSourceId,
+                PlayMethod = "DirectPlay",
+                PositionTicks = TimeSpan.FromSeconds(startSeconds).Ticks,
+                IsPaused = false
+            });
+        }
+        catch
+        {
+            // Non-fatal.
+        }
+    }
+
+    private void OnMpvPositionChanged(double pos)
+    {
+        _currentPosition = pos;
+
+        // Throttle UI updates to ~4 Hz (250 ms) to keep CPU usage minimal during playback
+        var now = Environment.TickCount64;
+        if (now - _lastPositionUiTick < 250)
+        {
+            return;
+        }
+        _lastPositionUiTick = now;
+
+        if (!_isMiniPlayer)
+        {
+            _overlay?.UpdatePosition(_currentPosition, _currentDuration);
+        }
+        else
+        {
+            _overlay?.UpdatePosition(_currentPosition, _currentDuration);
+            _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+            UpdateDockSeekBarVisual();
+        }
+
+        // Check Intro / Outro skip segments
+        var matchingSegment = _mediaSegments.FirstOrDefault(s =>
+            _currentPosition >= s.StartSeconds && _currentPosition < s.EndSeconds - 1.5);
+        if (matchingSegment is not null && matchingSegment.Id != _activeSegment?.Id)
+        {
+            _activeSegment = matchingSegment;
+            var label = matchingSegment.Type.ToLowerInvariant() switch
+            {
+                "intro" => "Saltar intro  ⏭",
+                "outro" => "Saltar créditos  ⏭",
+                "recap" => "Saltar resumen  ⏭",
+                _ => "Saltar  ⏭"
+            };
+            _overlay?.ShowSkipSegment(label);
+        }
+        else if (matchingSegment is null && _activeSegment is not null)
+        {
+            _activeSegment = null;
+            _overlay?.HideSkipSegment();
+        }
+
+        // Show "Up Next" card during last 12 seconds if enabled and available
+        if (_vm.AutoPlayNext &&
+            _nextEpisode is not null &&
+            !_upNextCancelled &&
+            !_upNextTimer.IsEnabled &&
+            _currentDuration > 30 &&
+            _currentDuration - _currentPosition <= 12)
+        {
+            StartUpNextCountdown(8);
+        }
+    }
+
+    private void OnEofReached()
+    {
+        if (_eofHandled || !_vm.IsPlayerActive)
+        {
+            return;
+        }
+
+        _eofHandled = true;
+        if (_vm.AutoPlayNext && _nextEpisode is not null && !_upNextCancelled)
+        {
+            if (!_upNextTimer.IsEnabled)
+            {
+                StartUpNextCountdown(5);
+            }
+        }
+        else
+        {
+            _ = StopPlaybackAndExitAsync();
+        }
+    }
+
+    private void StartUpNextCountdown(int seconds)
+    {
+        if (_nextEpisode is null) return;
+        _upNextCountdown = seconds;
+        _overlay?.ShowUpNext(_nextEpisode.DisplayTitle, _upNextCountdown);
+        _upNextTimer.Start();
+    }
+
+    private async Task OnUpNextTickAsync()
+    {
+        if (_nextEpisode is null || _upNextCancelled)
+        {
+            _upNextTimer.Stop();
+            _overlay?.HideUpNext();
+            return;
+        }
+
+        _upNextCountdown--;
+        if (_upNextCountdown <= 0)
+        {
+            _upNextTimer.Stop();
+            await PlayNextEpisodeAsync();
+        }
+        else
+        {
+            _overlay?.ShowUpNext(_nextEpisode.DisplayTitle, _upNextCountdown);
+        }
+    }
+
+    private async Task PlayNextEpisodeAsync()
+    {
+        if (_nextEpisode is null) return;
+        _upNextTimer.Stop();
+        _overlay?.HideUpNext();
+
+        var previous = _playingItem;
+        if (previous is not null)
+        {
+            await ReportStoppedSafeAsync(previous, _playingMediaSourceId, _currentDuration > 0 ? _currentDuration : _currentPosition);
+        }
+
+        var fullNext = await _api.GetItemAsync(_nextEpisode.Id);
+        await StartPlaybackAsync(fullNext, 0);
+    }
+
+    private async Task StopPlaybackAndExitAsync()
+    {
+        _progressReportTimer.Stop();
+        _upNextTimer.Stop();
+        _overlay?.HideUpNext();
+        _overlay?.HidePopups();
+        _overlay?.Hide();
+
+        if (_isFullscreen)
+        {
+            ToggleFullscreen();
+        }
+
+        var item = _playingItem;
+        var msid = _playingMediaSourceId;
+        var pos = _currentPosition;
+        _playingItem = null;
+
+        await _mpv.StopPlaybackAsync();
+        _sessionStore.Save(_vm.Session);
+
+        _vm.IsPlayerActive = false;
+        _vm.IsMiniPlayerActive = false;
+        _vm.HasNextEpisode = false;
+        _mediaSegments.Clear();
+        _activeSegment = null;
+        NativePower.AllowSleep();
+        ApplyFullPlayerLayout();
+        TopNavBar.Visibility = Visibility.Visible;
+        SidebarBorder.Visibility = Visibility.Visible;
+        _vm.CurrentPage = _pageBeforePlayer;
+
+        if (item is not null)
+        {
+            await ReportStoppedSafeAsync(item, msid, pos);
+        }
+
+        if (_vm.CurrentPage == "Home")
+        {
+            await _vm.LoadHomeAsync();
+        }
+        else
+        {
+            _ = _vm.RefreshResumeSilentlyAsync();
+        }
+    }
+
+    private void SaveCurrentSeriesTrackPref(int? audioId, int? subId)
+    {
+        var seriesId = _playingItem?.SeriesId;
+        if (string.IsNullOrWhiteSpace(seriesId))
+        {
+            return;
+        }
+
+        if (!_vm.Session.SeriesTrackPreferences.TryGetValue(seriesId, out var pref))
+        {
+            pref = new SeriesTrackPreference();
+            _vm.Session.SeriesTrackPreferences[seriesId] = pref;
+        }
+
+        if (audioId.HasValue) pref.AudioTrackId = audioId.Value;
+        if (subId.HasValue) pref.SubtitleTrackId = subId.Value;
+        _sessionStore.Save(_vm.Session);
+    }
+
+    private void ApplyPreferredTrackLanguages(List<MpvTrack> tracks)
+    {
+        // Per-series memory takes precedence over global preferred language
+        var seriesId = _playingItem?.SeriesId;
+        if (!string.IsNullOrWhiteSpace(seriesId) &&
+            _vm.Session.SeriesTrackPreferences.TryGetValue(seriesId, out var seriesPref))
+        {
+            if (seriesPref.AudioTrackId is int aId && tracks.Any(t => t.Type == "audio" && t.Id == aId))
+            {
+                _ = _mpv.SetAudioTrackAsync(aId);
+            }
+            if (seriesPref.SubtitleTrackId is int sId && (sId == 0 || tracks.Any(t => t.Type == "sub" && t.Id == sId)))
+            {
+                _ = _mpv.SetSubtitleTrackAsync(sId);
+            }
+            return;
+        }
+
+        var audioPref = _vm.Session.PreferredAudioLang?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(audioPref))
+        {
+            var match = tracks.FirstOrDefault(t =>
+                string.Equals(t.Type, "audio", StringComparison.OrdinalIgnoreCase) &&
+                (t.Lang?.ToLowerInvariant().StartsWith(audioPref) == true ||
+                 t.Title?.ToLowerInvariant().Contains(audioPref) == true));
+            if (match is not null && !match.IsSelected)
+            {
+                _ = _mpv.SetAudioTrackAsync(match.Id);
+            }
+        }
+
+        var subPref = _vm.Session.PreferredSubLang?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(subPref))
+        {
+            if (subPref is "none" or "off" or "no")
+            {
+                _ = _mpv.SetSubtitleTrackAsync(0);
+            }
+            else
+            {
+                var match = tracks.FirstOrDefault(t =>
+                    string.Equals(t.Type, "sub", StringComparison.OrdinalIgnoreCase) &&
+                    (t.Lang?.ToLowerInvariant().StartsWith(subPref) == true ||
+                     t.Title?.ToLowerInvariant().Contains(subPref) == true));
+                if (match is not null && !match.IsSelected)
+                {
+                    _ = _mpv.SetSubtitleTrackAsync(match.Id);
+                }
+            }
+        }
+    }
+
+    private void BrowseMpvButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Seleccionar mpv.exe",
+            Filter = "mpv executable (mpv.exe)|mpv.exe|Ejecutables (*.exe)|*.exe"
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            _vm.CustomMpvPathInput = dialog.FileName;
+        }
+    }
+
+    private Func<double, Task<System.Windows.Media.ImageSource?>>? CreateTrickplayProvider(BaseItemDto item, string? mediaSourceId)
+    {
+        if (item.Trickplay is null || item.Trickplay.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, TrickplayInfoDto>? byWidth = null;
+        if (!string.IsNullOrWhiteSpace(mediaSourceId) && item.Trickplay.TryGetValue(mediaSourceId, out var matched))
+        {
+            byWidth = matched;
+        }
+        else
+        {
+            byWidth = item.Trickplay.Values.FirstOrDefault();
+        }
+
+        if (byWidth is null || byWidth.Count == 0)
+        {
+            return null;
+        }
+
+        var entry = byWidth.OrderByDescending(kv => int.TryParse(kv.Key, out var w) ? w : 0).First();
+        if (!int.TryParse(entry.Key, out var width) || entry.Value.Interval <= 0 || entry.Value.TileWidth <= 0 || entry.Value.TileHeight <= 0)
+        {
+            return null;
+        }
+
+        var info = entry.Value;
+        var thumbsPerTile = info.TileWidth * info.TileHeight;
+        var itemId = item.Id;
+
+        return async seconds =>
+        {
+            var thumbIndex = (int)Math.Floor(seconds * 1000.0 / info.Interval);
+            if (thumbIndex < 0 || (info.ThumbnailCount > 0 && thumbIndex >= info.ThumbnailCount))
+            {
+                return null;
+            }
+
+            var tileIndex = thumbIndex / thumbsPerTile;
+            var offsetInTile = thumbIndex % thumbsPerTile;
+            var col = offsetInTile % info.TileWidth;
+            var row = offsetInTile / info.TileWidth;
+
+            var url = _api.GetTrickplayTileUrl(itemId, width, tileIndex, mediaSourceId);
+            var localPath = await ImageCacheService.GetOrDownloadAsync(url);
+            if (localPath is null || !System.IO.File.Exists(localPath))
+            {
+                return null;
+            }
+
+            return await Task.Run<System.Windows.Media.ImageSource?>(() =>
+            {
+                try
+                {
+                    var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    bmp.UriSource = new Uri(localPath, UriKind.Absolute);
+                    bmp.EndInit();
+                    bmp.Freeze();
+
+                    var rect = new Int32Rect(col * info.Width, row * info.Height, info.Width, info.Height);
+                    if (rect.X + rect.Width > bmp.PixelWidth || rect.Y + rect.Height > bmp.PixelHeight)
+                    {
+                        return null;
+                    }
+
+                    var cropped = new System.Windows.Media.Imaging.CroppedBitmap(bmp, rect);
+                    cropped.Freeze();
+                    return cropped;
+                }
+                catch
+                {
+                    return null;
+                }
+            });
+        };
+    }
+
+    private void OnMiniDragRequested(double dx, double dy)
+    {
+        if (!_isMiniPlayer) return;
+        var m = PlayerContainer.Margin;
+        var maxRight = Math.Max(0, ActualWidth - PlayerContainer.ActualWidth - 16);
+        var maxBottom = Math.Max(0, ActualHeight - PlayerContainer.ActualHeight - 68);
+        var newRight = Math.Clamp(m.Right - dx, 12, maxRight);
+        var newBottom = Math.Clamp(m.Bottom - dy, 80, maxBottom);
+        PlayerContainer.Margin = new Thickness(0, 0, newRight, newBottom);
+        SyncOverlayBounds();
+    }
+
+    private void SnapMiniPlayerToNearestCorner()
+    {
+        if (!_isMiniPlayer) return;
+        var w = PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : 384;
+        var h = PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : 216;
+        var m = PlayerContainer.Margin;
+
+        var leftMargin = ActualWidth - w - m.Right;
+        var topMargin = ActualHeight - h - m.Bottom;
+
+        var snapLeft = leftMargin < ActualWidth / 2.0 - w / 2.0;
+        var snapTop = topMargin < ActualHeight / 2.0 - h / 2.0;
+
+        var targetRight = snapLeft ? Math.Max(220, ActualWidth - w - 220) : 20;
+        var targetBottom = snapTop ? Math.Max(88, ActualHeight - h - 72) : 88;
+        AnimatePlayerBounds(w, h, w, h, m, new Thickness(0, 0, targetRight, targetBottom), 180, UpdateDockSeekBarVisual);
+    }
+
+    private void Shelf_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is ScrollViewer sv && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+        {
+            var delta = e.Delta > 0 ? -240 : 240;
+            SmoothScrollHorizontal(sv, Math.Clamp(sv.HorizontalOffset + delta, 0, sv.ScrollableWidth));
+            e.Handled = true;
+        }
+    }
+
+    private void ShelfScrollLeft_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is ScrollViewer sv)
+        {
+            SmoothScrollHorizontal(sv, Math.Max(0, sv.HorizontalOffset - 540));
+        }
+    }
+
+    private void ShelfScrollRight_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is ScrollViewer sv)
+        {
+            SmoothScrollHorizontal(sv, Math.Min(sv.ScrollableWidth, sv.HorizontalOffset + 540));
+        }
+    }
+
+    private static void SmoothScrollHorizontal(ScrollViewer sv, double targetOffset)
+    {
+        var startOffset = sv.HorizontalOffset;
+        if (Math.Abs(targetOffset - startOffset) < 1) return;
+
+        var startTime = Environment.TickCount64;
+        const double durationMs = 260;
+
+        void OnRender(object? s, EventArgs a)
+        {
+            var t = Math.Clamp((Environment.TickCount64 - startTime) / durationMs, 0, 1);
+            var eased = 1.0 - Math.Pow(1.0 - t, 3); // CubicEaseOut
+            sv.ScrollToHorizontalOffset(startOffset + (targetOffset - startOffset) * eased);
+            if (t >= 1)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= OnRender;
+            }
+        }
+
+        System.Windows.Media.CompositionTarget.Rendering += OnRender;
+    }
+
+    private void DockSeekBar_MouseEnter(object sender, MouseEventArgs e)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        DockSeekBarTrack.BeginAnimation(HeightProperty, new DoubleAnimation(5, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease });
+        DockSeekBarFill.BeginAnimation(HeightProperty, new DoubleAnimation(5, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease });
+    }
+
+    private void DockSeekBar_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_isDraggingDockSeek) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        DockSeekBarTrack.BeginAnimation(HeightProperty, new DoubleAnimation(3, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        DockSeekBarFill.BeginAnimation(HeightProperty, new DoubleAnimation(3, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+    }
+
+    private async Task ReportProgressSafeAsync()
+    {
+        if (_playingItem is null || !_vm.IsPlayerActive)
+        {
+            return;
+        }
+
+        try
+        {
+            await _api.ReportPlaybackProgressAsync(new PlaybackProgressInfo
+            {
+                ItemId = _playingItem.Id,
+                MediaSourceId = _playingMediaSourceId,
+                PlayMethod = "DirectPlay",
+                IsPaused = _isPaused,
+                IsMuted = _isMuted,
+                VolumeLevel = (int)Math.Clamp(_volume, 0, 100),
+                PositionTicks = TimeSpan.FromSeconds(Math.Max(0, _currentPosition)).Ticks
+            });
+        }
+        catch
+        {
+            // Ignore transient network errors.
+        }
+    }
+
+    private async Task ReportStoppedSafeAsync(BaseItemDto item, string? mediaSourceId, double positionSeconds)
+    {
+        try
+        {
+            await _api.ReportPlaybackStoppedAsync(new PlaybackStopInfo
+            {
+                ItemId = item.Id,
+                MediaSourceId = mediaSourceId,
+                PositionTicks = TimeSpan.FromSeconds(Math.Max(0, positionSeconds)).Ticks
+            });
+        }
+        catch
+        {
+            // Ignore.
+        }
+    }
+
+    private void MinimizePlayer()
+    {
+        if (!_vm.IsPlayerActive || _isMiniPlayer)
+        {
+            return;
+        }
+
+        if (_isFullscreen)
+        {
+            ToggleFullscreen();
+        }
+
+        _isMiniPlayer = true;
+        _vm.IsMiniPlayerActive = true;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var startW = PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : ActualWidth;
+        var startH = PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : ActualHeight;
+
+        TopNavBar.Opacity = 0;
+        SidebarBorder.Opacity = 0;
+        TopNavBar.Visibility = Visibility.Visible;
+        SidebarBorder.Visibility = Visibility.Visible;
+        _vm.CurrentPage = _pageBeforePlayer;
+        _overlay?.SetMiniMode(true);
+
+        TopNavBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        SidebarBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+
+        BottomPlayerBar.Opacity = 0;
+        BottomPlayerBarTransform.Y = 72;
+        BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(72, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+
+        var miniW = ActualWidth >= 1400 ? 432.0 : 384.0;
+        var miniH = Math.Round(miniW * 9.0 / 16.0);
+        AnimatePlayerBounds(startW, startH, miniW, miniH, new Thickness(0), new Thickness(0, 0, 20, 88), 220, UpdateDockSeekBarVisual);
+    }
+
+    private void AnimatePlayerBounds(double fromW, double fromH, double toW, double toH, Thickness fromM, Thickness toM, int durationMs, Action? onComplete = null)
+    {
+        PlayerContainer.HorizontalAlignment = HorizontalAlignment.Right;
+        PlayerContainer.VerticalAlignment = VerticalAlignment.Bottom;
+        PlayerContainer.Width = fromW;
+        PlayerContainer.Height = fromH;
+        PlayerContainer.Margin = fromM;
+
+        var startTime = Environment.TickCount64;
+        void OnRender(object? s, EventArgs a)
+        {
+            var t = Math.Clamp((Environment.TickCount64 - startTime) / (double)durationMs, 0, 1);
+            var e = 1.0 - Math.Pow(1.0 - t, 3); // CubicEaseOut
+            PlayerContainer.Width = fromW + (toW - fromW) * e;
+            PlayerContainer.Height = fromH + (toH - fromH) * e;
+            PlayerContainer.Margin = new Thickness(
+                fromM.Left + (toM.Left - fromM.Left) * e,
+                fromM.Top + (toM.Top - fromM.Top) * e,
+                fromM.Right + (toM.Right - fromM.Right) * e,
+                fromM.Bottom + (toM.Bottom - fromM.Bottom) * e);
+            SyncOverlayBounds();
+
+            if (t >= 1)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= OnRender;
+                onComplete?.Invoke();
+            }
+        }
+
+        System.Windows.Media.CompositionTarget.Rendering += OnRender;
+    }
+
+    private void AnimatePageTransition()
+    {
+        if (ContentHost is null)
+        {
+            return;
+        }
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+        var slide = new DoubleAnimation(14.0, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
+        ContentHost.BeginAnimation(OpacityProperty, fade);
+        ContentHostTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, slide);
+    }
+
+    private void RestorePlayer()
+    {
+        if (!_vm.IsPlayerActive)
+        {
+            return;
+        }
+
+        _pageBeforePlayer = _vm.CurrentPage;
+        var targetW = ActualWidth;
+        var targetH = ActualHeight;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0, 72, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+
+        AnimatePlayerBounds(
+            PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : 320,
+            PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : 180,
+            targetW, targetH,
+            PlayerContainer.Margin, new Thickness(0),
+            220,
+            () =>
+            {
+                ApplyFullPlayerLayout();
+                TopNavBar.Visibility = Visibility.Collapsed;
+                SidebarBorder.Visibility = Visibility.Collapsed;
+                _overlay?.SetMiniMode(false);
+                Dispatcher.BeginInvoke(SyncOverlayBounds, DispatcherPriority.Loaded);
+            });
+    }
+
+    private void ApplyFullPlayerLayout()
+    {
+        _isMiniPlayer = false;
+        _vm.IsMiniPlayerActive = false;
+        PlayerContainer.HorizontalAlignment = HorizontalAlignment.Stretch;
+        PlayerContainer.VerticalAlignment = VerticalAlignment.Stretch;
+        PlayerContainer.Width = double.NaN;
+        PlayerContainer.Height = double.NaN;
+        PlayerContainer.Margin = new Thickness(0);
+    }
+
+    private void UpdateDockSeekBarVisual()
+    {
+        var width = DockSeekBarHitArea.ActualWidth;
+        if (width <= 0 || _currentDuration <= 0)
+        {
+            DockSeekBarFill.Width = 0;
+            return;
+        }
+
+        DockSeekBarFill.Width = width * Math.Clamp(_currentPosition / _currentDuration, 0, 1);
+    }
+
+    private static string FormatShortTime(double seconds)
+    {
+        if (double.IsNaN(seconds) || seconds < 0) return "00:00";
+        var ts = TimeSpan.FromSeconds(seconds);
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:00}:{ts.Seconds:00}"
+            : $"{ts.Minutes:00}:{ts.Seconds:00}";
+    }
+
+    private void DockSeekBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateDockSeekBarVisual();
+
+    private void DockSeekBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_currentDuration <= 0 || DockSeekBarHitArea.ActualWidth <= 0) return;
+        _isDraggingDockSeek = true;
+        DockSeekBarHitArea.CaptureMouse();
+        var ratio = Math.Clamp(e.GetPosition(DockSeekBarHitArea).X / DockSeekBarHitArea.ActualWidth, 0, 1);
+        _currentPosition = ratio * _currentDuration;
+        UpdateDockSeekBarVisual();
+        _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+    }
+
+    private void DockSeekBar_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingDockSeek || _currentDuration <= 0 || DockSeekBarHitArea.ActualWidth <= 0) return;
+        var ratio = Math.Clamp(e.GetPosition(DockSeekBarHitArea).X / DockSeekBarHitArea.ActualWidth, 0, 1);
+        _currentPosition = ratio * _currentDuration;
+        UpdateDockSeekBarVisual();
+        _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+    }
+
+    private async void DockSeekBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingDockSeek) return;
+        _isDraggingDockSeek = false;
+        DockSeekBarHitArea.ReleaseMouseCapture();
+        if (_currentDuration <= 0 || DockSeekBarHitArea.ActualWidth <= 0) return;
+        var ratio = Math.Clamp(e.GetPosition(DockSeekBarHitArea).X / DockSeekBarHitArea.ActualWidth, 0, 1);
+        var target = ratio * _currentDuration;
+        _currentPosition = target;
+        UpdateDockSeekBarVisual();
+        await _mpv.SeekAbsoluteAsync(target);
+        await ReportProgressSafeAsync();
+    }
+
+    private void DockTracksBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var audioHeader = new MenuItem { Header = "Audio", IsEnabled = false };
+        menu.Items.Add(audioHeader);
+        foreach (var t in _lastTracks.Where(x => string.Equals(x.Type, "audio", StringComparison.OrdinalIgnoreCase)))
+        {
+            var id = t.Id;
+            var mi = new MenuItem { Header = (t.IsSelected ? "✓ " : "   ") + t.DisplayName };
+            mi.Click += async (_, _) =>
+            {
+                await _mpv.SetAudioTrackAsync(id);
+                SaveCurrentSeriesTrackPref(audioId: id, subId: null);
+            };
+            menu.Items.Add(mi);
+        }
+
+        menu.Items.Add(new Separator());
+        var subHeader = new MenuItem { Header = "Subtítulos", IsEnabled = false };
+        menu.Items.Add(subHeader);
+        var offMi = new MenuItem { Header = "Desactivados" };
+        offMi.Click += async (_, _) =>
+        {
+            await _mpv.SetSubtitleTrackAsync(0);
+            SaveCurrentSeriesTrackPref(audioId: null, subId: 0);
+        };
+        menu.Items.Add(offMi);
+        foreach (var t in _lastTracks.Where(x => string.Equals(x.Type, "sub", StringComparison.OrdinalIgnoreCase)))
+        {
+            var id = t.Id;
+            var mi = new MenuItem { Header = (t.IsSelected ? "✓ " : "   ") + t.DisplayName };
+            mi.Click += async (_, _) =>
+            {
+                await _mpv.SetSubtitleTrackAsync(id);
+                SaveCurrentSeriesTrackPref(audioId: null, subId: id);
+            };
+            menu.Items.Add(mi);
+        }
+
+        menu.Items.Add(new Separator());
+        var speedHeader = new MenuItem { Header = "Velocidad", IsEnabled = false };
+        menu.Items.Add(speedHeader);
+        foreach (var spd in new[] { 0.75, 1.0, 1.25, 1.5, 2.0 })
+        {
+            var s = spd;
+            var mi = new MenuItem { Header = $"{s:0.##}x" };
+            mi.Click += async (_, _) => await _mpv.SetSpeedAsync(s);
+            menu.Items.Add(mi);
+        }
+
+        menu.PlacementTarget = sender as UIElement;
+        menu.IsOpen = true;
+    }
+
+    private void DockExpand_Click(object sender, RoutedEventArgs e) => RestorePlayer();
+    private async void DockPlayPause_Click(object sender, RoutedEventArgs e) => await _mpv.TogglePauseAsync();
+    private async void DockSeekBack_Click(object sender, RoutedEventArgs e) => await _mpv.SeekRelativeAsync(-10);
+    private async void DockSeekForward_Click(object sender, RoutedEventArgs e) => await _mpv.SeekRelativeAsync(30);
+    private async Task PlayPreviousEpisodeAsync()
+    {
+        if (_previousEpisode is null) return;
+        _upNextTimer.Stop();
+        _overlay?.HideUpNext();
+
+        var previous = _playingItem;
+        if (previous is not null)
+        {
+            await ReportStoppedSafeAsync(previous, _playingMediaSourceId, _currentPosition);
+        }
+
+        var fullPrev = await _api.GetItemAsync(_previousEpisode.Id);
+        await StartPlaybackAsync(fullPrev, 0);
+    }
+
+    private void OpenLogsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(AppLogger.LogDirectory);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = AppLogger.LogDirectory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("No se pudo abrir la carpeta de logs", ex);
+        }
+    }
+
+    private async void DockPrev_Click(object sender, RoutedEventArgs e) => await PlayPreviousEpisodeAsync();
+    private async void DockNext_Click(object sender, RoutedEventArgs e) => await PlayNextEpisodeAsync();
+    private async void DockStop_Click(object sender, RoutedEventArgs e) => await StopPlaybackAndExitAsync();
+    private async void DockMute_Click(object sender, RoutedEventArgs e) => await _mpv.ToggleMuteAsync();
+
+    private async void DockVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_ignoreDockVolume && _vm is { IsPlayerActive: true })
+        {
+            _volume = e.NewValue;
+            await _mpv.SetVolumeAsync(e.NewValue);
+        }
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _previousWindowState = WindowState;
+            _previousWindowStyle = WindowStyle;
+            _previousResizeMode = ResizeMode;
+            _previousBounds = new Rect(Left, Top, Width, Height);
+
+            var monitorBounds = GetCurrentMonitorBounds();
+
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Normal;
+            Topmost = true;
+            Left = monitorBounds.Left;
+            Top = monitorBounds.Top;
+            Width = monitorBounds.Width;
+            Height = monitorBounds.Height;
+            _isFullscreen = true;
+            if (_overlay is not null)
+            {
+                _overlay.Topmost = true;
+            }
+        }
+        else
+        {
+            Topmost = false;
+            if (_overlay is not null)
+            {
+                _overlay.Topmost = false;
+            }
+            WindowStyle = _previousWindowStyle;
+            ResizeMode = _previousResizeMode;
+            Left = _previousBounds.Left;
+            Top = _previousBounds.Top;
+            Width = _previousBounds.Width;
+            Height = _previousBounds.Height;
+            WindowState = _previousWindowState;
+            _isFullscreen = false;
+        }
+
+        Dispatcher.BeginInvoke(SyncOverlayBounds, DispatcherPriority.Loaded);
+    }
+
+    private Rect GetCurrentMonitorBounds()
+    {
+        try
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                var topLeft = new Point(info.rcMonitor.Left, info.rcMonitor.Top);
+                var bottomRight = new Point(info.rcMonitor.Right, info.rcMonitor.Bottom);
+                var source = PresentationSource.FromVisual(this);
+                if (source?.CompositionTarget is not null)
+                {
+                    topLeft = source.CompositionTarget.TransformFromDevice.Transform(topLeft);
+                    bottomRight = source.CompositionTarget.TransformFromDevice.Transform(bottomRight);
+                }
+
+                return new Rect(topLeft, bottomRight);
+            }
+        }
+        catch
+        {
+            // Fallback to primary screen dimensions.
+        }
+
+        return new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+    }
+
+    private const uint MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int cbSize;
+        public NativeRect rcMonitor;
+        public NativeRect rcWork;
+        public uint dwFlags;
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.SearchQuery = string.Empty;
+        GlobalSearchBox.Focus();
+    }
+
+    private void EnableDarkTitleBar()
+    {
+        try
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            var useDark = 1;
+            _ = DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int));
+            // Also tint Windows 11 caption bar to match #0B0B0B (COLORREF 0x000B0B0B)
+            var captionColor = 0x000B0B0B;
+            _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+        }
+        catch
+        {
+            // Ignore on older Windows versions.
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
+
+    private void SyncOverlayBounds()
+    {
+        if (_overlay is null || !_vm.IsPlayerActive || PlayerContainer.ActualWidth <= 0 || PlayerContainer.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var topLeft = PlayerContainer.PointToScreen(new Point(0, 0));
+            var source = PresentationSource.FromVisual(this);
+            if (source?.CompositionTarget is not null)
+            {
+                topLeft = source.CompositionTarget.TransformFromDevice.Transform(topLeft);
+            }
+
+            _overlay.Left = topLeft.X;
+            _overlay.Top = topLeft.Y;
+            _overlay.Width = PlayerContainer.ActualWidth;
+            _overlay.Height = PlayerContainer.ActualHeight;
+        }
+        catch
+        {
+            // Ignore if visual is not yet connected.
+        }
+    }
+
+    private void MainWindow_BoundsChanged(object? sender, EventArgs e) => SyncOverlayBounds();
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e)
+    {
+        if (_overlay is null) return;
+        if (WindowState == WindowState.Minimized)
+        {
+            _overlay.Hide();
+        }
+        else if (_vm.IsPlayerActive)
+        {
+            _overlay.Show();
+            SyncOverlayBounds();
+        }
+    }
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        // Global search shortcut (Ctrl+K or Ctrl+F)
+        if ((e.Key == Key.K || e.Key == Key.F) && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (_vm.IsAuthenticated && (!_vm.IsPlayerActive || _isMiniPlayer))
+            {
+                GlobalSearchBox.Focus();
+                GlobalSearchBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // Physical Windows media keys
+        if (_vm.IsPlayerActive)
+        {
+            switch (e.Key)
+            {
+                case Key.MediaPlayPause:
+                    _ = _mpv.TogglePauseAsync();
+                    e.Handled = true;
+                    return;
+                case Key.MediaNextTrack:
+                    _ = PlayNextEpisodeAsync();
+                    e.Handled = true;
+                    return;
+                case Key.MediaPreviousTrack:
+                    _ = PlayPreviousEpisodeAsync();
+                    e.Handled = true;
+                    return;
+                case Key.PageDown:
+                    _overlay?.JumpChapter(1);
+                    e.Handled = true;
+                    return;
+                case Key.PageUp:
+                    _overlay?.JumpChapter(-1);
+                    e.Handled = true;
+                    return;
+                case Key.MediaStop:
+                    _ = StopPlaybackAndExitAsync();
+                    e.Handled = true;
+                    return;
+            }
+        }
+
+        if (!_vm.IsPlayerActive) return;
+
+        switch (e.Key)
+        {
+            case Key.Space:
+            case Key.K:
+                _ = _mpv.TogglePauseAsync();
+                e.Handled = true;
+                break;
+            case Key.Left:
+            case Key.J:
+                _ = _mpv.SeekRelativeAsync(-10);
+                _overlay?.ShowToast("↺ -10s");
+                e.Handled = true;
+                break;
+            case Key.Right:
+            case Key.L:
+                _ = _mpv.SeekRelativeAsync(30);
+                _overlay?.ShowToast("↻ +30s");
+                e.Handled = true;
+                break;
+            case Key.Up:
+                _volume = Math.Clamp(_volume + 5, 0, 100);
+                _ = _mpv.SetVolumeAsync(_volume);
+                _overlay?.UpdateVolume(_volume, _isMuted);
+                _overlay?.ShowToast($"🔊 {Math.Round(_volume)}%");
+                e.Handled = true;
+                break;
+            case Key.Down:
+                _volume = Math.Clamp(_volume - 5, 0, 100);
+                _ = _mpv.SetVolumeAsync(_volume);
+                _overlay?.UpdateVolume(_volume, _isMuted);
+                _overlay?.ShowToast($"🔊 {Math.Round(_volume)}%");
+                e.Handled = true;
+                break;
+            case Key.C:
+                _overlay?.CycleSubtitleTrack();
+                e.Handled = true;
+                break;
+            case Key.A:
+                _overlay?.CycleAudioTrack();
+                e.Handled = true;
+                break;
+            case Key.F:
+                ToggleFullscreen();
+                e.Handled = true;
+                break;
+            case Key.I:
+                if (_isMiniPlayer)
+                {
+                    RestorePlayer();
+                }
+                else
+                {
+                    MinimizePlayer();
+                }
+                e.Handled = true;
+                break;
+            case Key.M:
+                _ = _mpv.ToggleMuteAsync();
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                if (!_isMiniPlayer)
+                {
+                    _ = StopPlaybackAndExitAsync();
+                    e.Handled = true;
+                }
+                break;
+        }
+    }
+
+    private async void MainWindow_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_isClosingComplete)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        _progressReportTimer.Stop();
+        _upNextTimer.Stop();
+        NativePower.AllowSleep();
+
+        // Hide immediately so closing feels instantaneous while cleanup finishes
+        _overlay?.Hide();
+        Hide();
+
+        // Save window geometry for next launch
+        if (!_isFullscreen)
+        {
+            _vm.Session.WindowMaximized = WindowState == WindowState.Maximized;
+            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            if (bounds.Width >= 960 && bounds.Height >= 620)
+            {
+                _vm.Session.WindowLeft = bounds.Left;
+                _vm.Session.WindowTop = bounds.Top;
+                _vm.Session.WindowWidth = bounds.Width;
+                _vm.Session.WindowHeight = bounds.Height;
+            }
+            _sessionStore.Save(_vm.Session);
+        }
+
+        try
+        {
+            var tasks = new List<Task>();
+            if (_playingItem is not null)
+            {
+                var item = _playingItem;
+                var msid = _playingMediaSourceId;
+                var pos = _currentPosition;
+                _playingItem = null;
+                tasks.Add(Task.WhenAny(
+                    ReportStoppedSafeAsync(item, msid, pos),
+                    Task.Delay(1500)));
+            }
+
+            tasks.Add(_mpv.DisposeAsync().AsTask());
+            await Task.WhenAll(tasks);
+        }
+        catch
+        {
+            // Ignore shutdown failures.
+        }
+
+        try
+        {
+            _overlay?.Close();
+            _api.Dispose();
+        }
+        catch
+        {
+            // Ignore cleanup failures.
+        }
+
+        _isClosingComplete = true;
+        Close();
+    }
+}

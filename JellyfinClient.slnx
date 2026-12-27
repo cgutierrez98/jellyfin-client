@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/JellyfinClient/JellyfinClient.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JellyfinClient.Tests/JellyfinClient.Tests.csproj" />
+  </Folder>
+</Solution>
