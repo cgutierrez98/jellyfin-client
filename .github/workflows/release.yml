@@ -54,13 +54,16 @@ jobs:
         run: |
           dotnet publish src/JellyfinClient/JellyfinClient.csproj -c Release -r win-x64 --self-contained false -p:Version=${{ steps.ver.outputs.semver }} -p:AssemblyVersion=${{ steps.ver.outputs.msi_version }} -p:FileVersion=${{ steps.ver.outputs.msi_version }} -o publish
 
-      - name: Install WiX Toolset 6
-        run: dotnet tool install --global wix --version 6.0.2
+      - name: Install WiX Toolset 6 & Extensions
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          wix extension add -g WixToolset.UI.wixext/6.0.2
+          wix extension add -g WixToolset.Util.wixext/6.0.2
 
       - name: Build MSI Installer
         working-directory: installer
         run: |
-          wix build JellyfinClient.wxs -arch x64 -d Version=${{ steps.ver.outputs.msi_version }} -o JellyfinClient-Setup-${{ steps.ver.outputs.semver }}.msi
+          wix build JellyfinClient.wxs -arch x64 -ext WixToolset.UI.wixext/6.0.2 -ext WixToolset.Util.wixext/6.0.2 -culture es-ES -d Version=${{ steps.ver.outputs.msi_version }} -o JellyfinClient-Setup-${{ steps.ver.outputs.semver }}.msi
 
       - name: Create GitHub Release & Upload MSI
         uses: softprops/action-gh-release@v2

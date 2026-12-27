@@ -1,7 +1,8 @@
 <?if $(var.Version) = "" ?>
   <?define Version = "1.0.0.0" ?>
 <?endif ?>
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Jellyfin Client"
            Manufacturer="Jellyfin Client Local"
            Version="$(var.Version)"
@@ -15,7 +16,32 @@
 
     <Icon Id="AppIcon.ico" SourceFile="..\src\JellyfinClient\Assets\app.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
-    <Property Id="ARPHELPLINK" Value="https://jellyfin.org" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/cgutierrez98/jellyfin-client" />
+
+    <!-- Branded Wizard Graphics & License -->
+    <WixVariable Id="WixUIBannerBmp" Value="assets\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="assets\dialog.bmp" />
+    <WixVariable Id="WixUILicenseRtf" Value="assets\license.rtf" />
+
+    <!-- Install Directory Wizard -->
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <ui:WixUI Id="WixUI_InstallDir" />
+
+    <!-- Launch App Checkbox on Finish Dialog -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Iniciar Jellyfin Client al finalizar" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#JellyfinClientExe]" />
+    <CustomAction Id="LaunchApplication"
+                  DllEntry="WixShellExec"
+                  Impersonate="yes"
+                  BinaryRef="Wix4UtilCA_X64" />
+    <UI>
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchApplication"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
 
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="Jellyfin Client" />
@@ -28,7 +54,12 @@
     <StandardDirectory Id="DesktopFolder" />
 
     <ComponentGroup Id="ProductFiles" Directory="INSTALLFOLDER">
-      <Files Include="..\publish\**" />
+      <Component Id="MainExecutable" Guid="C84F1E2A-9B3D-4F71-8A2C-5E1D90B4A6F1">
+        <File Id="JellyfinClientExe" Source="..\publish\JellyfinClient.exe" KeyPath="yes" />
+      </Component>
+      <Files Include="..\publish\**">
+        <Exclude Files="..\publish\JellyfinClient.exe" />
+      </Files>
     </ComponentGroup>
 
     <ComponentGroup Id="AppShortcuts">
