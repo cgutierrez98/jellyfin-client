@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -50,6 +50,7 @@ public partial class MainWindow : Window
     private bool _eofHandled;
     private bool _preferredTracksApplied;
     private bool _isClosingComplete;
+    private EventHandler? _activePlayerAnim;
     private string _pageBeforePlayer = "Home";
 
     public MainWindow()
@@ -838,12 +839,13 @@ public partial class MainWindow : Window
         var startOffset = sv.HorizontalOffset;
         if (Math.Abs(targetOffset - startOffset) < 1) return;
 
-        var startTime = Environment.TickCount64;
-        const double durationMs = 260;
+        var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        const double durationSec = 0.26;
 
         void OnRender(object? s, EventArgs a)
         {
-            var t = Math.Clamp((Environment.TickCount64 - startTime) / durationMs, 0, 1);
+            var elapsed = (double)(System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) / System.Diagnostics.Stopwatch.Frequency;
+            var t = Math.Clamp(elapsed / durationSec, 0, 1);
             var eased = 1.0 - Math.Pow(1.0 - t, 3); // CubicEaseOut
             sv.ScrollToHorizontalOffset(startOffset + (targetOffset - startOffset) * eased);
             if (t >= 1)
@@ -928,43 +930,89 @@ public partial class MainWindow : Window
         _isMiniPlayer = true;
         _vm.IsMiniPlayerActive = true;
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
         var startW = PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : ActualWidth;
         var startH = PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : ActualHeight;
+
+        // Hide the transparent overlay HWND during resize to avoid cross-HWND tearing/lag
+        _overlay?.Hide();
+        _overlay?.SetMiniMode(true);
 
         TopNavBar.Opacity = 0;
         SidebarBorder.Opacity = 0;
         TopNavBar.Visibility = Visibility.Visible;
         SidebarBorder.Visibility = Visibility.Visible;
         _vm.CurrentPage = _pageBeforePlayer;
-        _overlay?.SetMiniMode(true);
 
-        TopNavBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-        SidebarBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        var chromeFade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(40),
+            EasingFunction = ease
+        };
+        TopNavBar.BeginAnimation(OpacityProperty, chromeFade);
+        SidebarBorder.BeginAnimation(OpacityProperty, chromeFade);
 
         BottomPlayerBar.Opacity = 0;
-        BottomPlayerBarTransform.Y = 72;
-        BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-        BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(72, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        BottomPlayerBarTransform.Y = 64;
+        BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+        BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(64, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
 
         var miniW = ActualWidth >= 1400 ? 432.0 : 384.0;
         var miniH = Math.Round(miniW * 9.0 / 16.0);
-        AnimatePlayerBounds(startW, startH, miniW, miniH, new Thickness(0), new Thickness(0, 0, 20, 88), 220, UpdateDockSeekBarVisual);
+        AnimatePlayerBounds(
+            startW, startH, miniW, miniH,
+            new Thickness(0), new Thickness(0, 0, 20, 88),
+            260,
+            () =>
+            {
+                UpdateDockSeekBarVisual();
+                SyncOverlayBounds();
+                if (_overlay is not null && _vm.IsPlayerActive && _isMiniPlayer)
+                {
+                    _overlay.Show();
+                    SyncOverlayBounds();
+                }
+            },
+            syncOverlayEachFrame: false);
     }
 
-    private void AnimatePlayerBounds(double fromW, double fromH, double toW, double toH, Thickness fromM, Thickness toM, int durationMs, Action? onComplete = null)
+    private void CancelActivePlayerAnimation()
     {
+        if (_activePlayerAnim is not null)
+        {
+            System.Windows.Media.CompositionTarget.Rendering -= _activePlayerAnim;
+            _activePlayerAnim = null;
+        }
+    }
+
+    private void AnimatePlayerBounds(
+        double fromW,
+        double fromH,
+        double toW,
+        double toH,
+        Thickness fromM,
+        Thickness toM,
+        int durationMs,
+        Action? onComplete = null,
+        bool syncOverlayEachFrame = true)
+    {
+        CancelActivePlayerAnimation();
+
         PlayerContainer.HorizontalAlignment = HorizontalAlignment.Right;
         PlayerContainer.VerticalAlignment = VerticalAlignment.Bottom;
         PlayerContainer.Width = fromW;
         PlayerContainer.Height = fromH;
         PlayerContainer.Margin = fromM;
 
-        var startTime = Environment.TickCount64;
+        var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        var durationSec = durationMs / 1000.0;
+
         void OnRender(object? s, EventArgs a)
         {
-            var t = Math.Clamp((Environment.TickCount64 - startTime) / (double)durationMs, 0, 1);
-            var e = 1.0 - Math.Pow(1.0 - t, 3); // CubicEaseOut
+            var elapsed = (double)(System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) / System.Diagnostics.Stopwatch.Frequency;
+            var t = Math.Clamp(elapsed / durationSec, 0, 1);
+            var e = 1.0 - Math.Pow(1.0 - t, 4); // QuarticEaseOut
+
             PlayerContainer.Width = fromW + (toW - fromW) * e;
             PlayerContainer.Height = fromH + (toH - fromH) * e;
             PlayerContainer.Margin = new Thickness(
@@ -972,15 +1020,20 @@ public partial class MainWindow : Window
                 fromM.Top + (toM.Top - fromM.Top) * e,
                 fromM.Right + (toM.Right - fromM.Right) * e,
                 fromM.Bottom + (toM.Bottom - fromM.Bottom) * e);
-            SyncOverlayBounds();
+
+            if (syncOverlayEachFrame)
+            {
+                SyncOverlayBounds();
+            }
 
             if (t >= 1)
             {
-                System.Windows.Media.CompositionTarget.Rendering -= OnRender;
+                CancelActivePlayerAnimation();
                 onComplete?.Invoke();
             }
         }
 
+        _activePlayerAnim = OnRender;
         System.Windows.Media.CompositionTarget.Rendering += OnRender;
     }
 
@@ -1008,25 +1061,33 @@ public partial class MainWindow : Window
         _pageBeforePlayer = _vm.CurrentPage;
         var targetW = ActualWidth;
         var targetH = ActualHeight;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
 
-        BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-        BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0, 72, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        // Hide overlay while expanding so video expands cleanly with zero trailing HWND lag
+        _overlay?.Hide();
+
+        BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0, 64, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
 
         AnimatePlayerBounds(
-            PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : 320,
-            PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : 180,
+            PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : 384,
+            PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : 216,
             targetW, targetH,
             PlayerContainer.Margin, new Thickness(0),
-            220,
+            260,
             () =>
             {
                 ApplyFullPlayerLayout();
                 TopNavBar.Visibility = Visibility.Collapsed;
                 SidebarBorder.Visibility = Visibility.Collapsed;
                 _overlay?.SetMiniMode(false);
-                Dispatcher.BeginInvoke(SyncOverlayBounds, DispatcherPriority.Loaded);
-            });
+                if (_overlay is not null && _vm.IsPlayerActive && !_isMiniPlayer)
+                {
+                    _overlay.Show();
+                    Dispatcher.BeginInvoke(SyncOverlayBounds, DispatcherPriority.Loaded);
+                }
+            },
+            syncOverlayEachFrame: false);
     }
 
     private void ApplyFullPlayerLayout()
