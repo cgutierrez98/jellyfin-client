@@ -35,7 +35,9 @@ public sealed partial class MainViewModel : ObservableObject
         AutoPlayNext = Session.AutoPlayNext;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
-        GitHubRepoInput = Session.GitHubRepo ?? string.Empty;
+        GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
+            ? UpdateService.DefaultGitHubRepo
+            : Session.GitHubRepo;
         CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
         RefreshMpvStatus();
 
@@ -191,14 +193,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task CheckForUpdatesSilentlyAsync()
     {
-        if (string.IsNullOrWhiteSpace(Session.GitHubRepo))
-        {
-            return;
-        }
+        var repo = string.IsNullOrWhiteSpace(Session.GitHubRepo)
+            ? UpdateService.DefaultGitHubRepo
+            : Session.GitHubRepo;
 
         try
         {
-            var info = await _updateService.CheckLatestReleaseAsync(Session.GitHubRepo);
+            var info = await _updateService.CheckLatestReleaseAsync(repo);
             if (info is not null)
             {
                 _pendingUpdate = info;
@@ -991,7 +992,9 @@ public sealed partial class MainViewModel : ObservableObject
         AutoPlayNext = Session.AutoPlayNext;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
-        GitHubRepoInput = Session.GitHubRepo ?? string.Empty;
+        GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
+            ? UpdateService.DefaultGitHubRepo
+            : Session.GitHubRepo;
         NavigateTo("Settings");
     }
 

@@ -20,6 +20,8 @@ public sealed class UpdateInfo
 
 public sealed class UpdateService : IDisposable
 {
+    public const string DefaultGitHubRepo = "cgutierrez98/jellyfin-client";
+
     private readonly HttpClient _http;
 
     public UpdateService(HttpMessageHandler? handler = null)

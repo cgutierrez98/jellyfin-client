@@ -16,7 +16,7 @@ public sealed class SessionData
     public string? PreferredSubLang { get; set; }
     public Dictionary<string, SeriesTrackPreference> SeriesTrackPreferences { get; set; } = new();
     public List<string> HiddenContinueWatchingIds { get; set; } = new();
-    public string? GitHubRepo { get; set; }
+    public string? GitHubRepo { get; set; } = Services.UpdateService.DefaultGitHubRepo;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }
