@@ -489,8 +489,9 @@ public partial class MainWindow : Window
         }
 
         // Show "Up Next" card during last 12 seconds if enabled and available
+        var upcoming = _vm.PlaybackQueue.FirstOrDefault() ?? _nextEpisode;
         if (_vm.AutoPlayNext &&
-            _nextEpisode is not null &&
+            upcoming is not null &&
             !_upNextCancelled &&
             !_upNextTimer.IsEnabled &&
             _currentDuration > 30 &&
@@ -508,7 +509,8 @@ public partial class MainWindow : Window
         }
 
         _eofHandled = true;
-        if (_vm.AutoPlayNext && _nextEpisode is not null && !_upNextCancelled)
+        var upcoming = _vm.PlaybackQueue.FirstOrDefault() ?? _nextEpisode;
+        if (_vm.AutoPlayNext && upcoming is not null && !_upNextCancelled)
         {
             if (!_upNextTimer.IsEnabled)
             {
@@ -523,15 +525,17 @@ public partial class MainWindow : Window
 
     private void StartUpNextCountdown(int seconds)
     {
-        if (_nextEpisode is null) return;
+        var upcoming = _vm.PlaybackQueue.FirstOrDefault() ?? _nextEpisode;
+        if (upcoming is null) return;
         _upNextCountdown = seconds;
-        _overlay?.ShowUpNext(_nextEpisode.DisplayTitle, _upNextCountdown);
+        _overlay?.ShowUpNext(upcoming.DisplayTitle, _upNextCountdown);
         _upNextTimer.Start();
     }
 
     private async Task OnUpNextTickAsync()
     {
-        if (_nextEpisode is null || _upNextCancelled)
+        var upcoming = _vm.PlaybackQueue.FirstOrDefault() ?? _nextEpisode;
+        if (upcoming is null || _upNextCancelled)
         {
             _upNextTimer.Stop();
             _overlay?.HideUpNext();
@@ -546,13 +550,14 @@ public partial class MainWindow : Window
         }
         else
         {
-            _overlay?.ShowUpNext(_nextEpisode.DisplayTitle, _upNextCountdown);
+            _overlay?.ShowUpNext(upcoming.DisplayTitle, _upNextCountdown);
         }
     }
 
     private async Task PlayNextEpisodeAsync()
     {
-        if (_nextEpisode is null) return;
+        var nextItem = _vm.DequeueNext() ?? _nextEpisode;
+        if (nextItem is null) return;
         _upNextTimer.Stop();
         _overlay?.HideUpNext();
 
@@ -562,8 +567,59 @@ public partial class MainWindow : Window
             await ReportStoppedSafeAsync(previous, _playingMediaSourceId, _currentDuration > 0 ? _currentDuration : _currentPosition);
         }
 
-        var fullNext = await _api.GetItemAsync(_nextEpisode.Id);
+        var fullNext = await _api.GetItemAsync(nextItem.Id);
         await StartPlaybackAsync(fullNext, 0);
+    }
+
+    private async void SearchTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || SearchTypeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string tag)
+        {
+            return;
+        }
+
+        _vm.SearchTypeFilter = tag;
+        await _vm.RefreshSearchAsync();
+    }
+
+    private void QueueButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var header = new MenuItem { Header = $"Cola de reproducción ({_vm.PlaybackQueue.Count})", IsEnabled = false };
+        menu.Items.Add(header);
+        menu.Items.Add(new Separator());
+
+        if (_vm.PlaybackQueue.Count == 0)
+        {
+            menu.Items.Add(new MenuItem { Header = "Cola vacía", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var queued in _vm.PlaybackQueue.ToList())
+            {
+                var q = queued;
+                var sub = new MenuItem { Header = q.DisplayTitle };
+                var playItem = new MenuItem { Header = "▶  Reproducir ahora" };
+                playItem.Click += async (_, _) =>
+                {
+                    _vm.RemoveFromQueue(q);
+                    await _vm.PlayItemAsync(q);
+                };
+                var removeItem = new MenuItem { Header = "✕  Quitar de la cola" };
+                removeItem.Click += (_, _) => _vm.RemoveFromQueue(q);
+                sub.Items.Add(playItem);
+                sub.Items.Add(removeItem);
+                menu.Items.Add(sub);
+            }
+
+            menu.Items.Add(new Separator());
+            var clear = new MenuItem { Header = "🗑  Vaciar cola" };
+            clear.Click += (_, _) => _vm.ClearQueue();
+            menu.Items.Add(clear);
+        }
+
+        menu.PlacementTarget = sender as UIElement;
+        menu.IsOpen = true;
     }
 
     private async Task StopPlaybackAndExitAsync()
@@ -862,6 +918,10 @@ public partial class MainWindow : Window
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         DockSeekBarTrack.BeginAnimation(HeightProperty, new DoubleAnimation(5, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease });
         DockSeekBarFill.BeginAnimation(HeightProperty, new DoubleAnimation(5, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease });
+        if (_currentDuration > 0)
+        {
+            DockSeekHoverTip.Visibility = Visibility.Visible;
+        }
     }
 
     private void DockSeekBar_MouseLeave(object sender, MouseEventArgs e)
@@ -870,6 +930,7 @@ public partial class MainWindow : Window
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         DockSeekBarTrack.BeginAnimation(HeightProperty, new DoubleAnimation(3, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
         DockSeekBarFill.BeginAnimation(HeightProperty, new DoubleAnimation(3, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        DockSeekHoverTip.Visibility = Visibility.Collapsed;
     }
 
     private async Task ReportProgressSafeAsync()
@@ -1137,9 +1198,20 @@ public partial class MainWindow : Window
 
     private void DockSeekBar_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_isDraggingDockSeek || _currentDuration <= 0 || DockSeekBarHitArea.ActualWidth <= 0) return;
-        var ratio = Math.Clamp(e.GetPosition(DockSeekBarHitArea).X / DockSeekBarHitArea.ActualWidth, 0, 1);
-        _currentPosition = ratio * _currentDuration;
+        if (_currentDuration <= 0 || DockSeekBarHitArea.ActualWidth <= 0) return;
+        var pos = e.GetPosition(DockSeekBarHitArea);
+        var ratio = Math.Clamp(pos.X / DockSeekBarHitArea.ActualWidth, 0, 1);
+        var hoverSeconds = ratio * _currentDuration;
+
+        DockSeekHoverTip.Visibility = Visibility.Visible;
+        DockSeekHoverTipText.Text = FormatShortTime(hoverSeconds);
+        DockSeekHoverTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var tipWidth = DockSeekHoverTip.ActualWidth > 0 ? DockSeekHoverTip.ActualWidth : DockSeekHoverTip.DesiredSize.Width;
+        var maxX = Math.Max(8, DockSeekBarHitArea.ActualWidth - tipWidth - 8);
+        DockSeekHoverTipTransform.X = Math.Clamp(pos.X - tipWidth / 2.0, 8, maxX);
+
+        if (!_isDraggingDockSeek) return;
+        _currentPosition = hoverSeconds;
         UpdateDockSeekBarVisual();
         _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
     }

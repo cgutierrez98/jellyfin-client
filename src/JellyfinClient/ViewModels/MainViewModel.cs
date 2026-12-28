@@ -67,13 +67,16 @@ public sealed partial class MainViewModel : ObservableObject
     public RangeObservableCollection<BaseItemDto> Libraries { get; } = new();
     public RangeObservableCollection<BaseItemDto> ResumeItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> FavoritesItems { get; } = new();
+    public RangeObservableCollection<BaseItemDto> CollectionsItems { get; } = new();
     public ObservableCollection<LatestShelf> LatestShelves { get; } = new();
     public RangeObservableCollection<BaseItemDto> LibraryItems { get; } = new();
     public RangeObservableCollection<string> LibraryGenres { get; } = new() { "Todos" };
     public RangeObservableCollection<BaseItemDto> SearchResults { get; } = new();
     public RangeObservableCollection<BaseItemDto> DetailSeasons { get; } = new();
     public RangeObservableCollection<BaseItemDto> DetailEpisodes { get; } = new();
+    public RangeObservableCollection<BaseItemDto> DetailCollectionItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> SimilarItems { get; } = new();
+    public RangeObservableCollection<BaseItemDto> PlaybackQueue { get; } = new();
 
     [ObservableProperty] private BaseItemDto? _heroItem;
     [ObservableProperty] private BaseItemDto? _selectedLibrary;
@@ -82,9 +85,13 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _selectedFilter = "All";
     [ObservableProperty] private string _selectedGenre = "Todos";
     [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private string _searchTypeFilter = "Movie,Series,Episode";
     [ObservableProperty] private BaseItemDto? _detailItem;
     [ObservableProperty] private MediaSourceDto? _selectedMediaSource;
     [ObservableProperty] private bool _hasSimilarItems;
+    [ObservableProperty] private bool _hasDetailCollectionItems;
+    [ObservableProperty] private bool _hasQueueItems;
+    [ObservableProperty] private string _queueButtonLabel = "≡ Cola";
     [ObservableProperty] private BaseItemDto? _selectedSeason;
     [ObservableProperty] private bool _isPlayerActive;
     [ObservableProperty] private bool _isMiniPlayerActive;
@@ -99,12 +106,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsHomeActive => string.Equals(CurrentPage, "Home", StringComparison.OrdinalIgnoreCase);
     public bool IsFavoritesActive => string.Equals(CurrentPage, "Favorites", StringComparison.OrdinalIgnoreCase);
+    public bool IsCollectionsActive => string.Equals(CurrentPage, "Collections", StringComparison.OrdinalIgnoreCase);
     public bool IsDetailEpisode => DetailItem is { IsEpisode: true } && !string.IsNullOrWhiteSpace(DetailItem.SeriesId);
 
     partial void OnCurrentPageChanged(string value)
     {
         OnPropertyChanged(nameof(IsHomeActive));
         OnPropertyChanged(nameof(IsFavoritesActive));
+        OnPropertyChanged(nameof(IsCollectionsActive));
         if (!string.Equals(value, "Library", StringComparison.OrdinalIgnoreCase))
         {
             SelectedLibraryId = string.Empty;
@@ -133,6 +142,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _currentVersionLabel = "v1.0.0";
     [ObservableProperty] private string _gitHubRepoInput = string.Empty;
     [ObservableProperty] private string _updateStatusText = string.Empty;
+    [ObservableProperty] private string _updateReleaseNotes = string.Empty;
     [ObservableProperty] private bool _isUpdateAvailable;
     [ObservableProperty] private string _updateButtonLabel = "Actualizar";
     private BaseItemDto? _lastRemovedResumeItem;
@@ -206,6 +216,7 @@ public sealed partial class MainViewModel : ObservableObject
                 IsUpdateAvailable = true;
                 UpdateButtonLabel = $"↑ {info.TagName}";
                 UpdateStatusText = $"Nueva versión disponible: {info.TagName}";
+                UpdateReleaseNotes = (info.ReleaseNotes ?? string.Empty).Trim();
                 StatusMessage = $"Nueva actualización {info.TagName} disponible en Ajustes.";
             }
         }
@@ -235,6 +246,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 _pendingUpdate = null;
                 IsUpdateAvailable = false;
+                UpdateReleaseNotes = string.Empty;
                 UpdateStatusText = $"Ya tienes la última versión ({CurrentVersionLabel}).";
             }
             else
@@ -243,6 +255,7 @@ public sealed partial class MainViewModel : ObservableObject
                 IsUpdateAvailable = true;
                 UpdateButtonLabel = $"↑ {info.TagName}";
                 UpdateStatusText = $"Nueva versión disponible: {info.TagName}";
+                UpdateReleaseNotes = (info.ReleaseNotes ?? string.Empty).Trim();
             }
         }
         catch (Exception ex)
@@ -551,6 +564,86 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public async Task LoadCollectionsAsync()
+    {
+        if (!IsAuthenticated) return;
+        NavigateTo("Collections");
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var items = await _api.GetCollectionsAsync(200);
+            CollectionsItems.ReplaceAll(items);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error cargando colecciones: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    public void AddToQueue(BaseItemDto? item)
+    {
+        var target = item ?? DetailItem;
+        if (target is null) return;
+        if (!PlaybackQueue.Any(q => string.Equals(q.Id, target.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            PlaybackQueue.Add(target);
+            UpdateQueueMeta();
+            StatusMessage = $"«{target.CardTitle}» añadido a la cola.";
+        }
+        else
+        {
+            StatusMessage = $"«{target.CardTitle}» ya está en la cola.";
+        }
+    }
+
+    [RelayCommand]
+    public void RemoveFromQueue(BaseItemDto? item)
+    {
+        if (item is null) return;
+        for (var i = PlaybackQueue.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(PlaybackQueue[i].Id, item.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                PlaybackQueue.RemoveAt(i);
+            }
+        }
+        UpdateQueueMeta();
+    }
+
+    [RelayCommand]
+    public void ClearQueue()
+    {
+        PlaybackQueue.Clear();
+        UpdateQueueMeta();
+        StatusMessage = "Cola de reproducción vaciada.";
+    }
+
+    public BaseItemDto? DequeueNext()
+    {
+        if (PlaybackQueue.Count == 0)
+        {
+            return null;
+        }
+
+        var next = PlaybackQueue[0];
+        PlaybackQueue.RemoveAt(0);
+        UpdateQueueMeta();
+        return next;
+    }
+
+    private void UpdateQueueMeta()
+    {
+        HasQueueItems = PlaybackQueue.Count > 0;
+        QueueButtonLabel = PlaybackQueue.Count > 0 ? $"≡ Cola ({PlaybackQueue.Count})" : "≡ Cola";
+    }
+
+    [RelayCommand]
     public void OpenSearch()
     {
         NavigateTo("Search");
@@ -566,7 +659,12 @@ public sealed partial class MainViewModel : ObservableObject
         _ = PerformSearchDebouncedAsync(value);
     }
 
-    private async Task PerformSearchDebouncedAsync(string query)
+    public async Task RefreshSearchAsync()
+    {
+        await PerformSearchDebouncedAsync(SearchQuery, immediate: true);
+    }
+
+    private async Task PerformSearchDebouncedAsync(string query, bool immediate = false)
     {
         _searchCts?.Cancel();
         _searchCts = new CancellationTokenSource();
@@ -580,8 +678,11 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            await Task.Delay(300, ct);
-            var results = await _api.SearchAsync(query, 48, ct);
+            if (!immediate)
+            {
+                await Task.Delay(300, ct);
+            }
+            var results = await _api.SearchAsync(query, 48, ct, SearchTypeFilter);
             if (!ct.IsCancellationRequested)
             {
                 SearchResults.ReplaceAll(results);
@@ -611,9 +712,18 @@ public sealed partial class MainViewModel : ObservableObject
             SelectedMediaSource = full.MediaSources.FirstOrDefault();
             DetailSeasons.Clear();
             DetailEpisodes.Clear();
+            DetailCollectionItems.Clear();
+            HasDetailCollectionItems = false;
             SimilarItems.Clear();
             HasSimilarItems = false;
             SelectedSeason = null;
+
+            if (full.IsBoxSet)
+            {
+                var children = await _api.GetCollectionItemsAsync(full.Id);
+                DetailCollectionItems.ReplaceAll(children);
+                HasDetailCollectionItems = DetailCollectionItems.Count > 0;
+            }
 
             _ = Task.Run(async () =>
             {

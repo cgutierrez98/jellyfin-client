@@ -8,6 +8,9 @@ namespace JellyfinClient.Services;
 
 public static class ImageCacheService
 {
+    private const long DefaultMaxCacheBytes = 250L * 1024 * 1024; // 250 MB
+    private static int _writesSincePrune;
+
     private static readonly HttpClient Http = new()
     {
         Timeout = TimeSpan.FromSeconds(15)
@@ -116,6 +119,14 @@ public static class ImageCacheService
             var tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             await File.WriteAllBytesAsync(tempPath, bytes).ConfigureAwait(false);
             File.Move(tempPath, targetPath, overwrite: true);
+
+            // Periodically prune oldest files if disk cache exceeds 250 MB
+            if (Interlocked.Increment(ref _writesSincePrune) >= 25)
+            {
+                Interlocked.Exchange(ref _writesSincePrune, 0);
+                PruneCache(DefaultMaxCacheBytes);
+            }
+
             return targetPath;
         }
         catch
@@ -126,6 +137,52 @@ public static class ImageCacheService
         {
             DownloadGate.Release();
             InFlight.TryRemove(url, out _);
+        }
+    }
+
+    public static void PruneCache(long maxBytes = DefaultMaxCacheBytes, string? cacheDirectory = null)
+    {
+        try
+        {
+            var dir = cacheDirectory ?? CacheDirectory;
+            if (!Directory.Exists(dir))
+            {
+                return;
+            }
+
+            var files = new DirectoryInfo(dir)
+                .EnumerateFiles("*.img")
+                .OrderBy(f => f.LastWriteTimeUtc)
+                .ToList();
+
+            var total = files.Sum(f => f.Length);
+            if (total <= maxBytes)
+            {
+                return;
+            }
+
+            foreach (var file in files)
+            {
+                if (total <= maxBytes)
+                {
+                    break;
+                }
+
+                try
+                {
+                    var len = file.Length;
+                    file.Delete();
+                    total -= len;
+                }
+                catch
+                {
+                    // Ignore locked files.
+                }
+            }
+        }
+        catch
+        {
+            // Ignore pruning errors.
         }
     }
 }

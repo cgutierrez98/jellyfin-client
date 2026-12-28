@@ -31,6 +31,9 @@
                         <MenuItem Header="↺  Desde el inicio"
                                   Command="{Binding PlacementTarget.Tag.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding}"/>
+                        <MenuItem Header="➕  Añadir a la cola"
+                                  Command="{Binding PlacementTarget.Tag.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
                         <Separator/>
                         <MenuItem Header="{Binding FavoriteMenuLabel}"
                                   Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -137,6 +140,9 @@
                                   CommandParameter="{Binding}"/>
                         <MenuItem Header="↺  Desde el inicio"
                                   Command="{Binding PlacementTarget.Tag.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="➕  Añadir a la cola"
+                                  Command="{Binding PlacementTarget.Tag.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                   CommandParameter="{Binding}"/>
                         <Separator/>
                         <MenuItem Header="✕  Quitar de Continuar viendo"
@@ -425,6 +431,14 @@
                                 Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
                                 Command="{Binding InstallUpdateCommand}"/>
                         <Button Style="{StaticResource DockIconBtn}"
+                                Content="{Binding QueueButtonLabel}"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Margin="0,0,4,0"
+                                ToolTip="Ver cola de reproducción"
+                                Visibility="{Binding HasQueueItems, Converter={StaticResource BoolToVis}}"
+                                Click="QueueButton_Click"/>
+                        <Button Style="{StaticResource DockIconBtn}"
                                 Content="⟳"
                                 FontSize="15"
                                 ToolTip="Actualizar Inicio"
@@ -534,6 +548,20 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsFavoritesActive}" Value="True">
+                                                <Setter Property="Background" Value="#222222"/>
+                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="🗂   Colecciones"
+                                    Command="{Binding LoadCollectionsCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCollectionsActive}" Value="True">
                                                 <Setter Property="Background" Value="#222222"/>
                                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
@@ -833,15 +861,55 @@
                         </ScrollViewer>
                     </DockPanel>
 
-                    <!-- SEARCH VIEW -->
-                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Search}"
+                    <!-- COLECCIONES (SAGAS / BOXSET) VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Collections}"
                                Margin="28,18,28,0">
                         <TextBlock DockPanel.Dock="Top"
-                                   Text="Resultados de búsqueda"
+                                   Text="Colecciones y sagas"
                                    FontSize="22"
                                    FontWeight="Bold"
                                    Foreground="#FFFFFF"
                                    Margin="0,0,0,18"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                            <Grid>
+                                <ItemsControl ItemsSource="{Binding CollectionsItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="No hay colecciones creadas en tu servidor Jellyfin."
+                                           Foreground="#808080"
+                                           FontSize="14"
+                                           Margin="0,24,0,0"
+                                           Visibility="{Binding CollectionsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- SEARCH VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Search}"
+                               Margin="28,18,28,0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+                            <TextBlock Text="Resultados de búsqueda"
+                                       FontSize="22"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"
+                                       VerticalAlignment="Center"/>
+                            <ComboBox x:Name="SearchTypeCombo"
+                                      DockPanel.Dock="Right"
+                                      Width="150"
+                                      Height="32"
+                                      VerticalAlignment="Center"
+                                      SelectionChanged="SearchTypeCombo_SelectionChanged"
+                                      ToolTip="Filtrar resultados por tipo">
+                                <ComboBoxItem Content="Todo" Tag="Movie,Series,Episode" IsSelected="True"/>
+                                <ComboBoxItem Content="Películas" Tag="Movie"/>
+                                <ComboBoxItem Content="Series" Tag="Series"/>
+                                <ComboBoxItem Content="Episodios" Tag="Episode"/>
+                            </ComboBox>
+                        </DockPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
                             <Grid>
                                 <ItemsControl ItemsSource="{Binding SearchResults}" ItemTemplate="{StaticResource PosterCardTemplate}">
@@ -979,11 +1047,31 @@
                                                     CommandParameter="{Binding}"/>
                                             <Button Content="{Binding PlayedButtonLabel}"
                                                     Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,0"
                                                     Command="{Binding DataContext.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="➕  Cola"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    ToolTip="Añadir a la cola de reproducción"
+                                                    Command="{Binding DataContext.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>
+
+                                <!-- Collection Items (BoxSet) -->
+                                <StackPanel Visibility="{Binding DataContext.HasDetailCollectionItems, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
+                                            Margin="0,0,0,28">
+                                    <TextBlock Text="Elementos en esta colección" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,14"/>
+                                    <ItemsControl ItemsSource="{Binding DataContext.DetailCollectionItems, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  ItemTemplate="{StaticResource PosterCardTemplate}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                </StackPanel>
 
                                 <!-- Seasons & Episodes -->
                                 <StackPanel Visibility="{Binding IsSeries, Converter={StaticResource BoolToVis}}">
@@ -1244,6 +1332,21 @@
                                                Margin="0,10,0,0"
                                                TextWrapping="Wrap"
                                                Visibility="{Binding UpdateStatusText, Converter={StaticResource NullToVis}}"/>
+                                    <Border Background="#121212"
+                                            BorderBrush="#2A2A2A"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="12,10"
+                                            Margin="0,10,0,0"
+                                            MaxHeight="150"
+                                            Visibility="{Binding UpdateReleaseNotes, Converter={StaticResource NullToVis}}">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                            <TextBlock Text="{Binding UpdateReleaseNotes}"
+                                                       Foreground="#B3B3B3"
+                                                       FontSize="11.5"
+                                                       TextWrapping="Wrap"/>
+                                        </ScrollViewer>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1349,8 +1452,16 @@
                                     Click="DockStop_Click"/>
                         </StackPanel>
 
-                        <!-- Right: Tracks + Expand + Volume -->
+                        <!-- Right: Queue + Tracks + Expand + Volume -->
                         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Style="{StaticResource DockIconBtn}"
+                                    Content="{Binding QueueButtonLabel}"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Ver cola de reproducción"
+                                    Visibility="{Binding HasQueueItems, Converter={StaticResource BoolToVis}}"
+                                    Click="QueueButton_Click"/>
                             <Button Style="{StaticResource DockIconBtn}"
                                     Content="CC"
                                     FontSize="12"
@@ -1380,6 +1491,31 @@
                         </StackPanel>
                     </Grid>
                 </Grid>
+            </Border>
+
+            <!-- Dock Seek Hover Tooltip (placed outside BottomPlayerBar so it is NEVER clipped) -->
+            <Border x:Name="DockSeekHoverTip"
+                    Grid.Row="0"
+                    Grid.RowSpan="3"
+                    Visibility="Collapsed"
+                    Background="#EE141414"
+                    BorderBrush="#66FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="5"
+                    Padding="7,3"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,0,80"
+                    Panel.ZIndex="40"
+                    IsHitTestVisible="False">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="DockSeekHoverTipTransform" X="0"/>
+                </Border.RenderTransform>
+                <TextBlock x:Name="DockSeekHoverTipText"
+                           Text="00:00"
+                           Foreground="#FFFFFF"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"/>
             </Border>
 
             <!-- 4. FULL OR FLOATING MINI VIDEO SURFACE (overlays entire window when full, or sits cleanly above bottom bar when mini) -->

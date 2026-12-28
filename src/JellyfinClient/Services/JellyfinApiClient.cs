@@ -243,7 +243,11 @@ public sealed class JellyfinApiClient : IDisposable
         return page.Items;
     }
 
-    public async Task<List<BaseItemDto>> SearchAsync(string query, int limit = 40, CancellationToken ct = default)
+    public async Task<List<BaseItemDto>> SearchAsync(
+        string query,
+        int limit = 40,
+        CancellationToken ct = default,
+        string includeItemTypes = "Movie,Series,Episode")
     {
         EnsureAuthenticated();
         if (string.IsNullOrWhiteSpace(query))
@@ -252,7 +256,29 @@ public sealed class JellyfinApiClient : IDisposable
         }
 
         var url =
-            $"{_serverUrl}/Users/{_userId}/Items?SearchTerm={Uri.EscapeDataString(query.Trim())}&IncludeItemTypes=Movie,Series,Episode&Recursive=true&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+            $"{_serverUrl}/Users/{_userId}/Items?SearchTerm={Uri.EscapeDataString(query.Trim())}&IncludeItemTypes={Uri.EscapeDataString(includeItemTypes)}&Recursive=true&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetCollectionsAsync(int limit = 120, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?IncludeItemTypes=BoxSet&Recursive=true&SortBy=SortName&SortOrder=Ascending&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetCollectionItemsAsync(string boxSetId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?ParentId={Uri.EscapeDataString(boxSetId)}&Recursive=true&SortBy=PremiereDate,SortName&SortOrder=Ascending&Fields=Overview,Genres,PrimaryImageAspectRatio";
         var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
         var items = result?.Items ?? new List<BaseItemDto>();
         PopulateImageUrls(items);

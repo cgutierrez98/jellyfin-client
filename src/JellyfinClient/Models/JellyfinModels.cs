@@ -104,6 +104,9 @@ public sealed class BaseItemDto
     public bool IsMovie => string.Equals(Type, "Movie", StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
+    public bool IsBoxSet => string.Equals(Type, "BoxSet", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
     public string DisplayTitle =>
         IsEpisode && ParentIndexNumber.HasValue && IndexNumber.HasValue
             ? $"T{ParentIndexNumber:00}E{IndexNumber:00} · {Name}"

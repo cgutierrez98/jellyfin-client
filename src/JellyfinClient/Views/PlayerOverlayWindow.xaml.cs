@@ -493,6 +493,7 @@ public partial class PlayerOverlayWindow : Window
             BottomBar.Visibility = Visibility.Collapsed;
             UpNextCard.Visibility = Visibility.Collapsed;
             SkipSegmentBtn.Visibility = Visibility.Collapsed;
+            SeekHoverTip.Visibility = Visibility.Collapsed;
             ToastBadge.Visibility = Visibility.Collapsed;
             BufferingBadge.Visibility = Visibility.Collapsed;
             MiniOverlayGrid.Visibility = Visibility.Visible;
@@ -533,6 +534,7 @@ public partial class PlayerOverlayWindow : Window
                 {
                     TopBar.Visibility = Visibility.Collapsed;
                     BottomBar.Visibility = Visibility.Collapsed;
+                    SeekHoverTip.Visibility = Visibility.Collapsed;
                 }
             };
         }
@@ -900,10 +902,13 @@ public partial class PlayerOverlayWindow : Window
 
         var pos = e.GetPosition(SeekBarHitArea);
         var hoverSeconds = GetSeekSecondsFromPoint(pos);
-        var clampedX = Math.Clamp(pos.X, 0, SeekBarHitArea.ActualWidth);
         SeekHoverTip.Visibility = Visibility.Visible;
         SeekHoverTipText.Text = FormatTime(hoverSeconds);
-        SeekHoverTipTransform.X = clampedX;
+        SeekHoverTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var tipWidth = SeekHoverTip.ActualWidth > 0 ? SeekHoverTip.ActualWidth : SeekHoverTip.DesiredSize.Width;
+        var rootX = SeekBarHitArea.TranslatePoint(pos, RootGrid).X;
+        var maxX = Math.Max(12, RootGrid.ActualWidth - tipWidth - 12);
+        SeekHoverTipTransform.X = Math.Clamp(rootX - tipWidth / 2.0, 12, maxX);
 
         if (_trickplayProvider is not null)
         {
