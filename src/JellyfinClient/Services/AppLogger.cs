@@ -5,6 +5,8 @@ namespace JellyfinClient.Services;
 public static class AppLogger
 {
     private static readonly object Gate = new();
+    private static bool _dirReady;
+    private static int _writesSinceSizeCheck = 50;
 
     public static string LogDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -27,12 +29,22 @@ public static class AppLogger
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(LogDirectory);
-                // Keep log file compact (~1 MB max)
-                if (File.Exists(LogFilePath) && new FileInfo(LogFilePath).Length > 1_048_576)
+                if (!_dirReady)
                 {
-                    var backup = LogFilePath + ".old";
-                    File.Move(LogFilePath, backup, overwrite: true);
+                    Directory.CreateDirectory(LogDirectory);
+                    _dirReady = true;
+                }
+
+                // Keep log file compact (~1 MB max), checking size every 50 writes
+                if (++_writesSinceSizeCheck >= 50)
+                {
+                    _writesSinceSizeCheck = 0;
+                    var info = new FileInfo(LogFilePath);
+                    if (info.Exists && info.Length > 1_048_576)
+                    {
+                        var backup = LogFilePath + ".old";
+                        File.Move(LogFilePath, backup, overwrite: true);
+                    }
                 }
 
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}";

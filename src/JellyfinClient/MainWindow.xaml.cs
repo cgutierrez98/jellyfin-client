@@ -665,7 +665,7 @@ public partial class MainWindow : Window
         _ = Task.Run(async () =>
         {
             var segments = await _api.GetMediaSegmentsAsync(item.Id);
-            Dispatcher.Invoke(() =>
+            _ = Dispatcher.BeginInvoke(() =>
             {
                 if (_playingItem?.Id == item.Id)
                 {
@@ -704,7 +704,7 @@ public partial class MainWindow : Window
                 try
                 {
                     var (prev, next) = await _api.GetAdjacentEpisodesAsync(item);
-                    Dispatcher.Invoke(() =>
+                    _ = Dispatcher.BeginInvoke(() =>
                     {
                         _nextEpisode = next;
                         _previousEpisode = prev;
@@ -1717,15 +1717,26 @@ public partial class MainWindow : Window
 
         DockSeekHoverTip.Visibility = Visibility.Visible;
         DockSeekHoverTipText.Text = FormatShortTime(hoverSeconds);
-        DockSeekHoverTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var tipWidth = DockSeekHoverTip.ActualWidth > 0 ? DockSeekHoverTip.ActualWidth : DockSeekHoverTip.DesiredSize.Width;
+        double tipWidth = DockSeekHoverTip.ActualWidth;
+        if (tipWidth <= 0)
+        {
+            DockSeekHoverTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            tipWidth = DockSeekHoverTip.DesiredSize.Width;
+        }
         var maxX = Math.Max(8, DockSeekBarHitArea.ActualWidth - tipWidth - 8);
         DockSeekHoverTipTransform.X = Math.Clamp(pos.X - tipWidth / 2.0, 8, maxX);
 
         if (!_isDraggingDockSeek) return;
         _currentPosition = hoverSeconds;
         UpdateDockSeekBarVisual();
-        _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+        var sec = (int)_currentPosition;
+        var dur = (int)_currentDuration;
+        if (sec != _lastFormattedSec || dur != _lastFormattedDur)
+        {
+            _lastFormattedSec = sec;
+            _lastFormattedDur = dur;
+            _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+        }
     }
 
     private async void DockSeekBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)

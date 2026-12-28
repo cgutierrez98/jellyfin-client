@@ -977,7 +977,7 @@ public sealed partial class MainViewModel : ObservableObject
                 try
                 {
                     var similar = await _api.GetSimilarItemsAsync(full.Id, 12);
-                    System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                     {
                         if (DetailItem?.Id == full.Id)
                         {

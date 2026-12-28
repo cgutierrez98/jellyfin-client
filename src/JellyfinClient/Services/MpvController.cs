@@ -326,12 +326,12 @@ public sealed class MpvController : IAsyncDisposable
             request_id = id
         });
 
-        await _writeLock.WaitAsync();
+        await _writeLock.WaitAsync().ConfigureAwait(false);
         try
         {
             if (_writer is not null && _pipe is { IsConnected: true })
             {
-                await _writer.WriteLineAsync(payload);
+                await _writer.WriteLineAsync(payload).ConfigureAwait(false);
             }
         }
         catch

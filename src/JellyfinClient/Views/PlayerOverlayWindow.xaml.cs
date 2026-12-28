@@ -15,6 +15,8 @@ public partial class PlayerOverlayWindow : Window
     private static readonly CubicEase SharedCubicOut = CreateFrozenCubicOut();
     private static readonly SolidColorBrush AccentBorderBrush = CreateFrozenBrush(Color.FromRgb(0xE5, 0x09, 0x14));
     private static readonly SolidColorBrush SubtleBorderBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush ChapterMarkerBrush = CreateFrozenBrush(Color.FromArgb(200, 255, 255, 255));
+    private static readonly SolidColorBrush MutedTextBrush = CreateFrozenBrush(Color.FromRgb(0xB3, 0xB3, 0xB3));
 
     private static CubicEase CreateFrozenCubicOut()
     {
@@ -39,6 +41,8 @@ public partial class PlayerOverlayWindow : Window
     private bool _ignoreVolumeEvent;
     private double _currentPosition;
     private double _durationSeconds;
+    private int _lastFormattedPosSec = -1;
+    private int _lastFormattedDurSec = -1;
     private double _currentVolume = 100;
     private double _currentSpeed = 1.0;
     private double _subDelaySeconds;
@@ -184,7 +188,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Width = 2,
                 Height = 7,
-                Fill = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255))
+                Fill = ChapterMarkerBrush
             };
             Canvas.SetLeft(marker, x - 1);
             Canvas.SetTop(marker, -1);
@@ -301,18 +305,36 @@ public partial class PlayerOverlayWindow : Window
         if (durationSeconds > 0)
         {
             _durationSeconds = durationSeconds;
-            MiniProgressBar.Maximum = durationSeconds;
-            TotalTimeText.Text = FormatTime(durationSeconds);
+            var durSec = (int)durationSeconds;
+            if (durSec != _lastFormattedDurSec)
+            {
+                _lastFormattedDurSec = durSec;
+                MiniProgressBar.Maximum = durationSeconds;
+                TotalTimeText.Text = FormatTime(durationSeconds);
+            }
         }
 
         if (!_isDraggingSeek)
         {
             _currentPosition = Math.Clamp(positionSeconds, 0, Math.Max(0, _durationSeconds > 0 ? _durationSeconds : positionSeconds));
-            UpdateSeekBarVisual(_currentPosition);
-            CurrentTimeText.Text = FormatTime(_currentPosition);
+
+            // Skip seek-bar & timestamp DOM updates while OSD chrome is hidden during playback
+            if (!_isMiniMode && BottomBar.Visibility == Visibility.Visible)
+            {
+                UpdateSeekBarVisual(_currentPosition);
+                var posSec = (int)_currentPosition;
+                if (posSec != _lastFormattedPosSec)
+                {
+                    _lastFormattedPosSec = posSec;
+                    CurrentTimeText.Text = FormatTime(_currentPosition);
+                }
+            }
         }
 
-        MiniProgressBar.Value = Math.Clamp(positionSeconds, 0, Math.Max(0, MiniProgressBar.Maximum));
+        if (_isMiniMode)
+        {
+            MiniProgressBar.Value = Math.Clamp(positionSeconds, 0, Math.Max(0, MiniProgressBar.Maximum));
+        }
     }
 
     private void UpdateSeekBarVisual(double seconds)
@@ -444,9 +466,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Style = menuStyle,
                 Content = (selected ? "✓  " : "   ") + $"{speed:0.##}x",
-                Foreground = selected
-                    ? new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14))
-                    : Brushes.White
+                Foreground = selected ? AccentBorderBrush : Brushes.White
             };
             var s = speed;
             btn.Click += (_, _) =>
@@ -474,7 +494,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Style = menuStyle,
                 Content = anySelected ? "   Desactivado" : "✓  Desactivado",
-                Foreground = anySelected ? Brushes.White : new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14))
+                Foreground = anySelected ? Brushes.White : AccentBorderBrush
             };
             disableBtn.Click += (_, _) => onPick(0);
             panel.Children.Add(disableBtn);
@@ -485,7 +505,7 @@ public partial class PlayerOverlayWindow : Window
             panel.Children.Add(new TextBlock
             {
                 Text = "Sin pistas disponibles",
-                Foreground = new SolidColorBrush(Color.FromRgb(0xB3, 0xB3, 0xB3)),
+                Foreground = MutedTextBrush,
                 Margin = new Thickness(10, 6, 10, 6),
                 FontSize = 12
             });
@@ -499,9 +519,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Style = menuStyle,
                 Content = prefix + track.DisplayName,
-                Foreground = track.IsSelected
-                    ? new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14))
-                    : new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF))
+                Foreground = track.IsSelected ? AccentBorderBrush : Brushes.White
             };
             var trackId = track.Id;
             btn.Click += (_, _) => onPick(trackId);
@@ -590,6 +608,16 @@ public partial class PlayerOverlayWindow : Window
         {
             TopBar.Visibility = Visibility.Visible;
             BottomBar.Visibility = Visibility.Visible;
+            if (!_isDraggingSeek)
+            {
+                UpdateSeekBarVisual(_currentPosition);
+                var posSec = (int)_currentPosition;
+                if (posSec != _lastFormattedPosSec)
+                {
+                    _lastFormattedPosSec = posSec;
+                    CurrentTimeText.Text = FormatTime(_currentPosition);
+                }
+            }
         }
 
         if (!SystemParameters.ClientAreaAnimation)
@@ -1042,8 +1070,12 @@ public partial class PlayerOverlayWindow : Window
         var hoverSeconds = GetSeekSecondsFromPoint(pos);
         SeekHoverTip.Visibility = Visibility.Visible;
         SeekHoverTipText.Text = FormatTime(hoverSeconds);
-        SeekHoverTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var tipWidth = SeekHoverTip.ActualWidth > 0 ? SeekHoverTip.ActualWidth : SeekHoverTip.DesiredSize.Width;
+        double tipWidth = SeekHoverTip.ActualWidth;
+        if (tipWidth <= 0)
+        {
+            SeekHoverTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            tipWidth = SeekHoverTip.DesiredSize.Width;
+        }
         var rootX = SeekBarHitArea.TranslatePoint(pos, RootGrid).X;
         var maxX = Math.Max(12, RootGrid.ActualWidth - tipWidth - 12);
         SeekHoverTipTransform.X = Math.Clamp(rootX - tipWidth / 2.0, 12, maxX);
