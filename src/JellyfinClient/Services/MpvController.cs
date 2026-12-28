@@ -143,7 +143,8 @@ public sealed class MpvController : IAsyncDisposable
             "--sub-ass-override=no",
             "--embeddedfonts=yes",
             "--sub-auto=fuzzy",
-            $"--volume={Math.Clamp(initialVolume, 0, 130):0}",
+            "--volume-max=150",
+            $"--volume={Math.Clamp(initialVolume, 0, 150):0}",
             "--msg-level=all=warn",
             "--ytdl=no"
         };
@@ -252,7 +253,19 @@ public sealed class MpvController : IAsyncDisposable
     public Task SetPauseAsync(bool paused) => SendCommandAsync("set_property", "pause", paused);
     public Task SeekAbsoluteAsync(double seconds) => SendCommandAsync("seek", Math.Max(0, seconds), "absolute");
     public Task SeekRelativeAsync(double deltaSeconds) => SendCommandAsync("seek", deltaSeconds, "relative");
-    public Task SetVolumeAsync(double volume) => SendCommandAsync("set_property", "volume", Math.Clamp(volume, 0, 130));
+    public Task SetVolumeAsync(double volume) => SendCommandAsync("set_property", "volume", Math.Clamp(volume, 0, 150));
+    public Task SetAudioNormalizationAsync(bool enabled) => SendCommandAsync("set_property", "af", enabled ? "lavfi=[dynaudnorm=f=150:g=15]" : string.Empty);
+
+    public async Task<string> TakeScreenshotAsync(string? outputDirectory = null)
+    {
+        var dir = outputDirectory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+            "JellyfinClient");
+        Directory.CreateDirectory(dir);
+        var filePath = Path.Combine(dir, $"captura_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        await SendCommandAsync("screenshot-to-file", filePath, "video");
+        return filePath;
+    }
     public Task ToggleMuteAsync() => SendCommandAsync("cycle", "mute");
     public Task StopPlaybackAsync() => SendCommandAsync("stop");
     public Task SetAudioTrackAsync(int trackId) => SendCommandAsync("set_property", "aid", trackId <= 0 ? "no" : trackId);

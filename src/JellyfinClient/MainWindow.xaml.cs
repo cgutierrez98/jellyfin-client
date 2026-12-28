@@ -188,6 +188,7 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         ThemeService.ApplyTheme(_vm.Session.Theme, this);
+        ApplyWindowTaskbarIcon();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
@@ -276,9 +277,11 @@ public partial class MainWindow : Window
         LibraryScrollViewer?.ScrollToTop();
     }
 
+    private bool _audioNormEnabled;
+
     private async void YearCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsLoaded || YearCombo.SelectedItem is not ComboBoxItem { Tag: string year })
+        if (!IsLoaded || YearCombo.SelectedItem is not string year)
         {
             return;
         }
@@ -286,6 +289,23 @@ public partial class MainWindow : Window
         _vm.SelectedYear = year;
         await _vm.ReloadLibraryItemsAsync();
         LibraryScrollViewer?.ScrollToTop();
+    }
+
+    private void UpdatePill_Click(object sender, RoutedEventArgs e)
+    {
+        var notes = string.IsNullOrWhiteSpace(_vm.UpdateReleaseNotes)
+            ? "Hay una nueva versión disponible."
+            : _vm.UpdateReleaseNotes;
+        var result = MessageBox.Show(
+            this,
+            $"{_vm.UpdateStatusText}\n\nNotas de la versión:\n{notes}\n\n¿Descargar e instalar ahora?",
+            "Actualización disponible",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information);
+        if (result == MessageBoxResult.Yes)
+        {
+            _ = _vm.InstallUpdateAsync();
+        }
     }
 
     private void SystemEvents_UserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
@@ -296,6 +316,45 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() => ThemeService.ApplyTheme(ThemeService.SystemTheme, this));
         }
     }
+
+    private void ApplyWindowTaskbarIcon()
+    {
+        try
+        {
+            var exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath)) return;
+
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            var largeIcons = new IntPtr[1];
+            var smallIcons = new IntPtr[1];
+            var extracted = ExtractIconEx(exePath, 0, largeIcons, smallIcons, 1);
+            if (extracted > 0)
+            {
+                if (largeIcons[0] != IntPtr.Zero)
+                {
+                    SendMessage(hwnd, WmSetIcon, new IntPtr(1), largeIcons[0]);
+                }
+                if (smallIcons[0] != IntPtr.Zero)
+                {
+                    SendMessage(hwnd, WmSetIcon, IntPtr.Zero, smallIcons[0]);
+                }
+            }
+        }
+        catch
+        {
+            // Keep XAML Icon fallback.
+        }
+    }
+
+    private const uint WmSetIcon = 0x0080;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconEx(string lpszFile, int nIconIndex, IntPtr[] phiconLarge, IntPtr[] phiconSmall, uint nIcons);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     private void ThumbPrev_Click(object? sender, EventArgs e) => DockPrev_Click(this, new RoutedEventArgs());
     private void ThumbPlayPause_Click(object? sender, EventArgs e) => DockPlayPause_Click(this, new RoutedEventArgs());
@@ -342,6 +401,26 @@ public partial class MainWindow : Window
         _overlay.SpeedSelected += async speed => await _mpv.SetSpeedAsync(speed);
         _overlay.SubtitleDelayChanged += async delay => await _mpv.SetSubtitleDelayAsync(delay);
         _overlay.SubtitleScaleChanged += async scale => await _mpv.SetSubtitleScaleAsync(scale);
+        _overlay.ScreenshotRequested += async () =>
+        {
+            try
+            {
+                var path = await _mpv.TakeScreenshotAsync();
+                _overlay?.ShowToast($"📸 Captura guardada: {System.IO.Path.GetFileName(path)}");
+                ShowGlobalToast($"Captura guardada en Imágenes\\JellyfinClient");
+            }
+            catch (Exception ex)
+            {
+                _overlay?.ShowToast($"Error al capturar: {ex.Message}");
+            }
+        };
+        _overlay.AudioNormalizationChanged += async enabled =>
+        {
+            _audioNormEnabled = enabled;
+            await _mpv.SetAudioNormalizationAsync(enabled);
+            _overlay?.ShowToast(enabled ? "Normalización de audio: ON" : "Normalización de audio: OFF");
+        };
+        _overlay.StopRequested += async () => await StopPlaybackAndExitAsync();
         _overlay.NextEpisodeRequested += async () => await PlayNextEpisodeAsync();
         _overlay.PreviousEpisodeRequested += async () => await PlayPreviousEpisodeAsync();
         _overlay.SkipSegmentRequested += async () =>
@@ -1327,6 +1406,16 @@ public partial class MainWindow : Window
         }
 
         menu.Items.Add(new Separator());
+        var normMi = new MenuItem { Header = (_audioNormEnabled ? "✓ " : "   ") + "Normalizar audio (dynaudnorm)" };
+        normMi.Click += async (_, _) =>
+        {
+            _audioNormEnabled = !_audioNormEnabled;
+            await _mpv.SetAudioNormalizationAsync(_audioNormEnabled);
+            ShowGlobalToast(_audioNormEnabled ? "Normalización de audio activada." : "Normalización de audio desactivada.");
+        };
+        menu.Items.Add(normMi);
+
+        menu.Items.Add(new Separator());
         var speedHeader = new MenuItem { Header = "Velocidad", IsEnabled = false };
         menu.Items.Add(speedHeader);
         foreach (var spd in new[] { 0.75, 1.0, 1.25, 1.5, 2.0 })
@@ -1575,14 +1664,21 @@ public partial class MainWindow : Window
         ".mkv", ".mp4", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".m2ts"
     };
 
+    private static readonly HashSet<string> SupportedSubtitleExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".srt", ".ass", ".ssa", ".vtt", ".sub"
+    };
+
     private void MainWindow_DragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
             e.Data.GetData(DataFormats.FileDrop) is string[] files &&
-            files.Length > 0 &&
-            SupportedVideoExtensions.Contains(System.IO.Path.GetExtension(files[0])))
+            files.Length > 0)
         {
-            e.Effects = DragDropEffects.Copy;
+            var ext = System.IO.Path.GetExtension(files[0]);
+            var canAccept = SupportedVideoExtensions.Contains(ext) ||
+                            (_vm.IsPlayerActive && SupportedSubtitleExtensions.Contains(ext));
+            e.Effects = canAccept ? DragDropEffects.Copy : DragDropEffects.None;
         }
         else
         {
@@ -1599,7 +1695,22 @@ public partial class MainWindow : Window
         }
 
         var path = files[0];
-        if (!System.IO.File.Exists(path) || !SupportedVideoExtensions.Contains(System.IO.Path.GetExtension(path)))
+        if (!System.IO.File.Exists(path))
+        {
+            return;
+        }
+
+        var ext = System.IO.Path.GetExtension(path);
+        if (_vm.IsPlayerActive && SupportedSubtitleExtensions.Contains(ext))
+        {
+            var label = System.IO.Path.GetFileNameWithoutExtension(path);
+            await _mpv.AddSubtitleFileAsync(path, label, null);
+            _overlay?.ShowToast($"Subtítulo cargado: {label}");
+            ShowGlobalToast($"Subtítulo cargado: {label}");
+            return;
+        }
+
+        if (!SupportedVideoExtensions.Contains(ext))
         {
             return;
         }
@@ -1709,6 +1820,10 @@ public partial class MainWindow : Window
                     _ = StopPlaybackAndExitAsync();
                     e.Handled = true;
                     return;
+                case Key.S:
+                    _ = TakeScreenshotFromShortcutAsync();
+                    e.Handled = true;
+                    return;
             }
         }
 
@@ -1781,6 +1896,20 @@ public partial class MainWindow : Window
                     e.Handled = true;
                 }
                 break;
+        }
+    }
+
+    private async Task TakeScreenshotFromShortcutAsync()
+    {
+        try
+        {
+            var path = await _mpv.TakeScreenshotAsync();
+            _overlay?.ShowToast($"📸 Captura guardada: {System.IO.Path.GetFileName(path)}");
+            ShowGlobalToast("Captura guardada en Imágenes\\JellyfinClient");
+        }
+        catch (Exception ex)
+        {
+            _overlay?.ShowToast($"Error al capturar: {ex.Message}");
         }
     }
 

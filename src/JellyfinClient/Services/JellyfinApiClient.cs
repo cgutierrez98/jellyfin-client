@@ -600,6 +600,28 @@ public sealed class JellyfinApiClient : IDisposable
         return items;
     }
 
+    public async Task<List<BaseItemDto>> GetRecentlyPlayedAsync(int limit = 16, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?Filters=IsPlayed&IncludeItemTypes=Movie,Episode&Recursive=true&SortBy=DatePlayed&SortOrder=Descending&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task<List<BaseItemDto>> GetItemsByPersonAsync(string personId, int limit = 60, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?PersonIds={Uri.EscapeDataString(personId)}&IncludeItemTypes=Movie,Series&Recursive=true&SortBy=PremiereDate,SortName&SortOrder=Descending&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
     public async Task MarkFavoriteAsync(string itemId, CancellationToken ct = default)
     {
         EnsureAuthenticated();

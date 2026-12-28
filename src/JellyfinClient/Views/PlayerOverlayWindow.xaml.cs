@@ -54,6 +54,9 @@ public partial class PlayerOverlayWindow : Window
     public event Action? PreviousEpisodeRequested;
     public event Action? SkipSegmentRequested;
     public event Action? CancelUpNextRequested;
+    public event Action? ScreenshotRequested;
+    public event Action<bool>? AudioNormalizationChanged;
+    public event Action? StopRequested;
 
     public PlayerOverlayWindow()
     {
@@ -90,7 +93,8 @@ public partial class PlayerOverlayWindow : Window
     private bool AnyPopupOpen() =>
         AudioPopup.Visibility == Visibility.Visible ||
         SubPopup.Visibility == Visibility.Visible ||
-        SpeedPopup.Visibility == Visibility.Visible;
+        SpeedPopup.Visibility == Visibility.Visible ||
+        ChaptersPopup.Visibility == Visibility.Visible;
 
     public void SetMediaInfo(string title, string subtitle, bool hasNextEpisode, bool hasPreviousEpisode = false)
     {
@@ -111,6 +115,25 @@ public partial class PlayerOverlayWindow : Window
     {
         _chapters = chapters;
         RenderChapterMarkers();
+        ChaptersBtn.Visibility = _chapters.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ChaptersPanel.Children.Clear();
+        foreach (var ch in _chapters)
+        {
+            var btn = new Button
+            {
+                Style = (Style)Resources["OsdMenuItemBtn"],
+                Content = $"{FormatTime(ch.TimeSeconds)}  ·  {ch.Title}"
+            };
+            var targetTime = ch.TimeSeconds;
+            var title = ch.Title;
+            btn.Click += (_, _) =>
+            {
+                ChaptersPopup.Visibility = Visibility.Collapsed;
+                SeekAbsoluteRequested?.Invoke(targetTime);
+                ShowToast(title);
+            };
+            ChaptersPanel.Children.Add(btn);
+        }
     }
 
     private void RenderChapterMarkers()
@@ -480,6 +503,7 @@ public partial class PlayerOverlayWindow : Window
         AudioPopup.Visibility = Visibility.Collapsed;
         SubPopup.Visibility = Visibility.Collapsed;
         SpeedPopup.Visibility = Visibility.Collapsed;
+        ChaptersPopup.Visibility = Visibility.Collapsed;
     }
 
     public void SetMiniMode(bool isMini)
@@ -660,6 +684,26 @@ public partial class PlayerOverlayWindow : Window
                 CycleAudioTrack();
                 e.Handled = true;
                 break;
+            case Key.S:
+                ScreenshotRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case Key.MediaPlayPause:
+                PlayPauseRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case Key.MediaNextTrack:
+                NextEpisodeRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case Key.MediaPreviousTrack:
+                PreviousEpisodeRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case Key.MediaStop:
+                StopRequested?.Invoke();
+                e.Handled = true;
+                break;
             case Key.I:
                 if (_isMiniMode)
                 {
@@ -798,14 +842,23 @@ public partial class PlayerOverlayWindow : Window
     private void SkipSegment_Click(object sender, RoutedEventArgs e) => SkipSegmentRequested?.Invoke();
     private void CancelUpNext_Click(object sender, RoutedEventArgs e) => CancelUpNextRequested?.Invoke();
 
+    private void ChaptersMenu_Click(object sender, RoutedEventArgs e) =>
+        TogglePopupAnimated(ChaptersPopup, SpeedPopup, AudioPopup, SubPopup);
+
     private void SpeedMenu_Click(object sender, RoutedEventArgs e) =>
-        TogglePopupAnimated(SpeedPopup, AudioPopup, SubPopup);
+        TogglePopupAnimated(SpeedPopup, AudioPopup, SubPopup, ChaptersPopup);
 
     private void AudioMenu_Click(object sender, RoutedEventArgs e) =>
-        TogglePopupAnimated(AudioPopup, SpeedPopup, SubPopup);
+        TogglePopupAnimated(AudioPopup, SpeedPopup, SubPopup, ChaptersPopup);
 
     private void SubMenu_Click(object sender, RoutedEventArgs e) =>
-        TogglePopupAnimated(SubPopup, SpeedPopup, AudioPopup);
+        TogglePopupAnimated(SubPopup, SpeedPopup, AudioPopup, ChaptersPopup);
+
+    private void Screenshot_Click(object sender, RoutedEventArgs e) =>
+        ScreenshotRequested?.Invoke();
+
+    private void AudioNormCheck_Changed(object sender, RoutedEventArgs e) =>
+        AudioNormalizationChanged?.Invoke(AudioNormCheck.IsChecked == true);
 
     private void SubDelayMinus_Click(object sender, RoutedEventArgs e)
     {

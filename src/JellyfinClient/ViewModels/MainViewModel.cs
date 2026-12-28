@@ -68,11 +68,13 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation & Data
     public RangeObservableCollection<BaseItemDto> Libraries { get; } = new();
     public RangeObservableCollection<BaseItemDto> ResumeItems { get; } = new();
+    public RangeObservableCollection<BaseItemDto> RecentlyPlayedItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> FavoritesItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> CollectionsItems { get; } = new();
     public ObservableCollection<LatestShelf> LatestShelves { get; } = new();
     public RangeObservableCollection<BaseItemDto> LibraryItems { get; } = new();
     public RangeObservableCollection<string> LibraryGenres { get; } = new() { "Todos" };
+    public RangeObservableCollection<string> LibraryYears { get; } = new() { "Todos" };
     public RangeObservableCollection<BaseItemDto> SearchResults { get; } = new();
     public RangeObservableCollection<BaseItemDto> DetailSeasons { get; } = new();
     public RangeObservableCollection<BaseItemDto> DetailEpisodes { get; } = new();
@@ -93,6 +95,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _selectedResolution = "Todas";
     [ObservableProperty] private bool _hasSavedAccounts;
     [ObservableProperty] private bool _showHomeSkeleton;
+    [ObservableProperty] private bool _hasRecentlyPlayedItems;
+    [ObservableProperty] private string _searchHeading = "Resultados de búsqueda";
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _searchTypeFilter = "Movie,Series,Episode";
     [ObservableProperty] private BaseItemDto? _detailItem;
@@ -401,9 +405,12 @@ public sealed partial class MainViewModel : ObservableObject
                 Libraries.Add(v);
             }
 
-            // Load Resume, NextUp, and every library's Latest shelf in parallel!
+            // Load Resume, NextUp, RecentlyPlayed, and every library's Latest shelf in parallel!
             var resumeTask = _api.GetResumeItemsAsync(16);
             var nextUpTask = _api.GetNextUpAsync(16).ContinueWith(
+                t => t.Status == TaskStatus.RanToCompletion ? t.Result : new List<BaseItemDto>(),
+                TaskScheduler.Default);
+            var recentlyPlayedTask = _api.GetRecentlyPlayedAsync(16).ContinueWith(
                 t => t.Status == TaskStatus.RanToCompletion ? t.Result : new List<BaseItemDto>(),
                 TaskScheduler.Default);
             var latestTasks = views.Select(async lib =>
@@ -419,10 +426,13 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }).ToArray();
 
-            await Task.WhenAll(new Task[] { resumeTask, nextUpTask }.Concat(latestTasks));
+            await Task.WhenAll(new Task[] { resumeTask, nextUpTask, recentlyPlayedTask }.Concat(latestTasks));
 
             var resume = resumeTask.Result;
             var nextUp = nextUpTask.Result;
+            var recentlyPlayed = recentlyPlayedTask.Result;
+            RecentlyPlayedItems.ReplaceAll(recentlyPlayed);
+            HasRecentlyPlayedItems = RecentlyPlayedItems.Count > 0;
 
             ResumeItems.Clear();
             var hidden = new HashSet<string>(Session.HiddenContinueWatchingIds, StringComparer.OrdinalIgnoreCase);
@@ -557,6 +567,29 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public async Task OpenPersonAsync(PersonDto? person)
+    {
+        if (person is null || string.IsNullOrWhiteSpace(person.Id)) return;
+        SearchHeading = $"Con {person.Name}";
+        NavigateTo("Search");
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var items = await _api.GetItemsByPersonAsync(person.Id, 60);
+            SearchResults.ReplaceAll(items);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error buscando títulos de {person.Name}: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
     public void RemoveSavedAccount(SavedAccount? account)
     {
         if (account is null) return;
@@ -646,6 +679,19 @@ public sealed partial class MainViewModel : ObservableObject
                 SelectedLibrary.Id, SelectedSort, order, 120, 0, SelectedFilter, SelectedGenre, year);
             _allLoadedLibraryItems.Clear();
             _allLoadedLibraryItems.AddRange(page.Items);
+            if (!year.HasValue)
+            {
+                var years = page.Items
+                    .Where(i => i.ProductionYear.HasValue)
+                    .Select(i => i.ProductionYear!.Value)
+                    .Distinct()
+                    .OrderByDescending(y => y)
+                    .Select(y => y.ToString())
+                    .ToList();
+                var list = new List<string> { "Todos" };
+                list.AddRange(years);
+                LibraryYears.ReplaceAll(list);
+            }
             ApplyLibraryResolutionFilter();
             LibraryTotalCount = page.TotalRecordCount;
             CanLoadMoreLibrary = _allLoadedLibraryItems.Count < LibraryTotalCount;

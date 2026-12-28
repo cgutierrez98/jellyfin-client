@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:JellyfinClient.Controls"
         Title="Jellyfin"
-        Icon="Assets/app.ico"
+        Icon="pack://application:,,,/Assets/app.ico"
         Width="1380"
         Height="840"
         MinWidth="960"
@@ -491,9 +491,9 @@
                                 BorderThickness="0"
                                 Cursor="Hand"
                                 Margin="0,0,8,0"
-                                ToolTip="Nueva versión disponible — pulsar para instalar"
+                                ToolTip="Nueva versión disponible — ver notas e instalar"
                                 Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
-                                Command="{Binding InstallUpdateCommand}"/>
+                                Click="UpdatePill_Click"/>
                         <Button Style="{StaticResource DockIconBtn}"
                                 Content="{Binding QueueButtonLabel}"
                                 FontSize="12"
@@ -860,6 +860,36 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+
+                            <!-- Visto recientemente -->
+                            <StackPanel Margin="0,0,0,26"
+                                        Visibility="{Binding HasRecentlyPlayedItems, Converter={StaticResource BoolToVis}}">
+                                <DockPanel Margin="0,0,0,12">
+                                    <TextBlock Text="Visto recientemente"
+                                               FontSize="17"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               VerticalAlignment="Center"/>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Style="{StaticResource DockIconBtn}" Content="‹" FontSize="18" Padding="8,2"
+                                                Tag="{Binding ElementName=RecentlyPlayedScroll}" Click="ShelfScrollLeft_Click" ToolTip="Desplazar izquierda"/>
+                                        <Button Style="{StaticResource DockIconBtn}" Content="›" FontSize="18" Padding="8,2"
+                                                Tag="{Binding ElementName=RecentlyPlayedScroll}" Click="ShelfScrollRight_Click" ToolTip="Desplazar derecha"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <ScrollViewer x:Name="RecentlyPlayedScroll"
+                                              HorizontalScrollBarVisibility="Hidden"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              PreviewMouseWheel="Shelf_PreviewMouseWheel">
+                                    <ItemsControl ItemsSource="{Binding RecentlyPlayedItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
 
@@ -932,17 +962,10 @@
                                           Height="32"
                                           VerticalAlignment="Center"
                                           Margin="0,0,8,0"
+                                          ItemsSource="{Binding LibraryYears}"
+                                          SelectedItem="{Binding SelectedYear, Mode=TwoWay}"
                                           SelectionChanged="YearCombo_SelectionChanged"
-                                          ToolTip="Filtrar por año">
-                                    <ComboBoxItem Content="Año" Tag="Todos" IsSelected="True"/>
-                                    <ComboBoxItem Content="2026" Tag="2026"/>
-                                    <ComboBoxItem Content="2025" Tag="2025"/>
-                                    <ComboBoxItem Content="2024" Tag="2024"/>
-                                    <ComboBoxItem Content="2023" Tag="2023"/>
-                                    <ComboBoxItem Content="2022" Tag="2022"/>
-                                    <ComboBoxItem Content="2021" Tag="2021"/>
-                                    <ComboBoxItem Content="2020" Tag="2020"/>
-                                </ComboBox>
+                                          ToolTip="Filtrar por año"/>
                                 <ComboBox x:Name="FilterCombo"
                                           Width="132"
                                           Height="32"
@@ -1027,7 +1050,7 @@
                     <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Search}"
                                Margin="28,18,28,0">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
-                            <TextBlock Text="Resultados de búsqueda"
+                            <TextBlock Text="{Binding SearchHeading}"
                                        FontSize="22"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource TextPrimary}"
@@ -1390,19 +1413,28 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <StackPanel Width="108" Margin="0,0,12,0">
-                                                        <Border Width="96" Height="124" CornerRadius="6" ClipToBounds="True" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,0,6">
-                                                            <Grid>
-                                                                <TextBlock Text="👤" FontSize="26" Foreground="{DynamicResource CardPlaceholderFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                                <Image controls:CachedImage.SourceUrl="{Binding PhotoUrl}"
-                                                                       controls:CachedImage.DecodeWidth="180"
-                                                                       Stretch="UniformToFill"
-                                                                       RenderOptions.BitmapScalingMode="Linear"/>
-                                                            </Grid>
-                                                        </Border>
-                                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextPrimary}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
-                                                        <TextBlock Text="{Binding DisplayRole}" Foreground="{DynamicResource TextMuted}" FontSize="10.5" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
-                                                    </StackPanel>
+                                                    <Button Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Padding="0"
+                                                            Cursor="Hand"
+                                                            Margin="0,0,12,0"
+                                                            ToolTip="Ver otros títulos en tu servidor"
+                                                            Command="{Binding DataContext.OpenPersonCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}">
+                                                        <StackPanel Width="108">
+                                                            <Border Width="96" Height="124" CornerRadius="6" ClipToBounds="True" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,0,6">
+                                                                <Grid>
+                                                                    <TextBlock Text="👤" FontSize="26" Foreground="{DynamicResource CardPlaceholderFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                    <Image controls:CachedImage.SourceUrl="{Binding PhotoUrl}"
+                                                                           controls:CachedImage.DecodeWidth="180"
+                                                                           Stretch="UniformToFill"
+                                                                           RenderOptions.BitmapScalingMode="Linear"/>
+                                                                </Grid>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextPrimary}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+                                                            <TextBlock Text="{Binding DisplayRole}" Foreground="{DynamicResource TextMuted}" FontSize="10.5" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -1734,8 +1766,9 @@
                             <Slider x:Name="DockVolumeSlider"
                                     Width="92"
                                     Minimum="0"
-                                    Maximum="100"
+                                    Maximum="150"
                                     Value="100"
+                                    ToolTip="Volumen (hasta 150%)"
                                     VerticalAlignment="Center"
                                     ValueChanged="DockVolumeSlider_ValueChanged"/>
                         </StackPanel>

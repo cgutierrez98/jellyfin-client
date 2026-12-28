@@ -398,6 +398,28 @@
             </StackPanel>
         </Border>
 
+        <!-- Chapters Menu Popup -->
+        <Border x:Name="ChaptersPopup"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,296,108"
+                MinWidth="240"
+                MaxWidth="360"
+                MaxHeight="340"
+                Background="#F5181818"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="8">
+            <StackPanel>
+                <TextBlock Text="CAPÍTULOS" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="8,4,8,6"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="280">
+                    <StackPanel x:Name="ChaptersPanel"/>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
         <!-- Speed Popup -->
         <Border x:Name="SpeedPopup"
                 Visibility="Collapsed"
@@ -435,6 +457,15 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230">
                     <StackPanel x:Name="AudioTracksPanel"/>
                 </ScrollViewer>
+                <Border Height="1" Background="#2B2B2B" Margin="4,8"/>
+                <CheckBox x:Name="AudioNormCheck"
+                          Content="Normalizar audio (dynaudnorm)"
+                          Foreground="#E5E5E5"
+                          FontSize="11.5"
+                          Margin="8,2,8,4"
+                          Cursor="Hand"
+                          Checked="AudioNormCheck_Changed"
+                          Unchecked="AudioNormCheck_Changed"/>
             </StackPanel>
         </Border>
 
@@ -660,6 +691,20 @@
                                 FontSize="12.5"
                                 FontWeight="SemiBold"
                                 Click="NextEpisode_Click"
+                                Margin="0,0,4,0"/>
+                        <Button x:Name="ChaptersBtn"
+                                Visibility="Collapsed"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="☰"
+                                FontSize="15"
+                                ToolTip="Capítulos"
+                                Click="ChaptersMenu_Click"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="📸"
+                                FontSize="14"
+                                ToolTip="Captura de pantalla (S)"
+                                Click="Screenshot_Click"
                                 Margin="0,0,4,0"/>
                         <Button x:Name="SpeedBtn"
                                 Style="{StaticResource OsdIconBtn}"
