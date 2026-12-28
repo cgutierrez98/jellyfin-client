@@ -191,6 +191,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _updateStatusText = string.Empty;
     [ObservableProperty] private string _updateReleaseNotes = string.Empty;
     [ObservableProperty] private bool _isUpdateAvailable;
+    [ObservableProperty] private bool _isUpdating;
+    [ObservableProperty] private double _updateProgressPercent;
     [ObservableProperty] private string _updateButtonLabel = "Actualizar";
     private BaseItemDto? _lastRemovedResumeItem;
     private long _lastRemovedResumeTicks;
@@ -315,11 +317,24 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     public async Task InstallUpdateAsync()
     {
-        if (_pendingUpdate is null) return;
+        if (_pendingUpdate is null || IsUpdating) return;
+        IsUpdating = true;
+        UpdateProgressPercent = 0;
         try
         {
-            UpdateStatusText = $"Descargando {_pendingUpdate.TagName}...";
-            var msiPath = await _updateService.DownloadInstallerAsync(_pendingUpdate);
+            var tag = _pendingUpdate.TagName;
+            UpdateStatusText = $"Descargando {tag}...";
+            var progress = new Progress<(double Percent, long DownloadedBytes, long TotalBytes)>(p =>
+            {
+                UpdateProgressPercent = p.Percent;
+                var dlMb = p.DownloadedBytes / (1024.0 * 1024.0);
+                UpdateStatusText = p.TotalBytes > 0
+                    ? $"Descargando {tag}: {p.Percent:0}% ({dlMb:0.0} / {p.TotalBytes / (1024.0 * 1024.0):0.0} MB)"
+                    : $"Descargando {tag}: {dlMb:0.0} MB";
+            });
+
+            var msiPath = await _updateService.DownloadInstallerAsync(_pendingUpdate, progress);
+            UpdateProgressPercent = 100;
             UpdateStatusText = "Iniciando instalador...";
             UpdateService.LaunchInstaller(msiPath);
             System.Windows.Application.Current?.Shutdown();
@@ -328,6 +343,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             UpdateStatusText = $"Error descargando actualización: {ex.Message}";
             ErrorMessage = UpdateStatusText;
+        }
+        finally
+        {
+            IsUpdating = false;
         }
     }
 

@@ -111,7 +111,7 @@ public partial class MainWindow : Window
             }
             else if (e.PropertyName == nameof(MainViewModel.IsSidebarVisible))
             {
-                SidebarColumn.Width = _vm.IsSidebarVisible ? new GridLength(204) : new GridLength(0);
+                AnimateSidebarToggle(_vm.IsSidebarVisible);
             }
         };
 
@@ -388,6 +388,7 @@ public partial class MainWindow : Window
             MessageBoxImage.Information);
         if (result == MessageBoxResult.Yes)
         {
+            _vm.OpenSettings();
             _ = _vm.InstallUpdateAsync();
         }
     }
@@ -1584,6 +1585,86 @@ public partial class MainWindow : Window
         System.Windows.Media.CompositionTarget.Rendering += OnRender;
     }
 
+    private EventHandler? _activeSidebarAnim;
+
+    private void CancelActiveSidebarAnimation()
+    {
+        if (_activeSidebarAnim is not null)
+        {
+            System.Windows.Media.CompositionTarget.Rendering -= _activeSidebarAnim;
+            _activeSidebarAnim = null;
+        }
+    }
+
+    private void AnimateSidebarToggle(bool show)
+    {
+        CancelActiveSidebarAnimation();
+        SidebarBorder.BeginAnimation(OpacityProperty, null);
+
+        var targetWidth = show ? 204.0 : 0.0;
+        var targetOpacity = show ? 1.0 : 0.0;
+
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            SidebarColumn.Width = new GridLength(targetWidth);
+            SidebarBorder.Opacity = targetOpacity;
+            SidebarBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        if (show)
+        {
+            SidebarBorder.Visibility = Visibility.Visible;
+        }
+
+        var startWidth = SidebarColumn.ActualWidth;
+        if (Math.Abs(targetWidth - startWidth) < 1)
+        {
+            SidebarColumn.Width = new GridLength(targetWidth);
+            SidebarBorder.Opacity = targetOpacity;
+            SidebarBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        const double durationSec = 0.22;
+        var lastRounded = Math.Round(startWidth);
+
+        SidebarBorder.Opacity = targetOpacity;
+        SidebarBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 0 : 1, targetOpacity, TimeSpan.FromMilliseconds(190))
+        {
+            EasingFunction = SharedCubicOut,
+            FillBehavior = FillBehavior.Stop
+        });
+
+        void OnRender(object? s, EventArgs a)
+        {
+            var elapsed = (double)(System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) / System.Diagnostics.Stopwatch.Frequency;
+            var t = Math.Clamp(elapsed / durationSec, 0, 1);
+            var eased = 1.0 - Math.Pow(1.0 - t, 3); // CubicEaseOut
+            var w = Math.Round(startWidth + (targetWidth - startWidth) * eased);
+
+            if (w != lastRounded || t >= 1)
+            {
+                lastRounded = w;
+                SidebarColumn.Width = new GridLength(w);
+            }
+
+            if (t >= 1)
+            {
+                CancelActiveSidebarAnimation();
+                SidebarColumn.Width = new GridLength(targetWidth);
+                if (!show)
+                {
+                    SidebarBorder.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+
+        _activeSidebarAnim = OnRender;
+        System.Windows.Media.CompositionTarget.Rendering += OnRender;
+    }
+
     private void AnimatePageTransition()
     {
         if (ContentHost is null || !SystemParameters.ClientAreaAnimation)
@@ -2323,6 +2404,7 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         CancelActivePlayerAnimation();
+        CancelActiveSidebarAnimation();
         foreach (var kv in _activeScrolls)
         {
             if (kv.Value.Handler is not null)

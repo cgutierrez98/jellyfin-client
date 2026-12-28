@@ -127,7 +127,10 @@ public sealed class UpdateService : IDisposable
         };
     }
 
-    public async Task<string> DownloadInstallerAsync(UpdateInfo update, CancellationToken ct = default)
+    public async Task<string> DownloadInstallerAsync(
+        UpdateInfo update,
+        IProgress<(double Percent, long DownloadedBytes, long TotalBytes)>? progress = null,
+        CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(update.MsiDownloadUrl))
         {
@@ -139,14 +142,45 @@ public sealed class UpdateService : IDisposable
             : update.MsiFileName;
 
         var destPath = Path.Combine(Path.GetTempPath(), fileName);
+        var tempPath = destPath + ".part";
         using var response = await _http.GetAsync(update.MsiDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
 
-        await using var source = await response.Content.ReadAsStreamAsync(ct);
-        await using var dest = File.Create(destPath);
-        await source.CopyToAsync(dest, ct);
+        var totalBytes = response.Content.Headers.ContentLength ?? -1;
+        long received = 0;
 
-        return destPath;
+        try
+        {
+            await using (var source = await response.Content.ReadAsStreamAsync(ct))
+            await using (var dest = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await source.ReadAsync(buffer, ct)) > 0)
+                {
+                    await dest.WriteAsync(buffer.AsMemory(0, read), ct);
+                    received += read;
+                    var pct = totalBytes > 0 ? Math.Clamp((double)received / totalBytes * 100.0, 0, 100) : 0;
+                    progress?.Report((pct, received, totalBytes));
+                }
+            }
+
+            if (File.Exists(destPath)) File.Delete(destPath);
+            File.Move(tempPath, destPath);
+            return destPath;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch
+            {
+                // Ignore cleanup failure.
+            }
+            throw;
+        }
     }
 
     public static void LaunchInstaller(string msiPath)
