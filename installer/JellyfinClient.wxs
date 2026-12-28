@@ -59,6 +59,7 @@
       </Component>
       <Files Include="..\publish\**">
         <Exclude Files="..\publish\JellyfinClient.exe" />
+        <Exclude Files="..\publish\*.pdb" />
       </Files>
     </ComponentGroup>
 
