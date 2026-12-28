@@ -97,6 +97,10 @@ public sealed class TrayIconService : IDisposable
             }
             else if (eventId == WmRButtonUp || eventId == WmContextMenu)
             {
+                if (_hwnd != IntPtr.Zero)
+                {
+                    SetForegroundWindow(_hwnd);
+                }
                 ContextMenuRequested?.Invoke();
                 handled = true;
             }
@@ -153,4 +157,7 @@ public sealed class TrayIconService : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 }

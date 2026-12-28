@@ -127,6 +127,21 @@ public partial class PlayerOverlayWindow : Window
         SpeedPopup.Visibility == Visibility.Visible ||
         ChaptersPopup.Visibility == Visibility.Visible;
 
+    public void ResetForNewMedia()
+    {
+        _currentPosition = 0;
+        _durationSeconds = 0;
+        _lastFormattedPosSec = -1;
+        _lastFormattedDurSec = -1;
+        _lastTrickplayIndex = -1;
+        CurrentTimeText.Text = "00:00";
+        TotalTimeText.Text = "00:00";
+        UpdateChapters(new List<MpvChapter>());
+        HideSkipSegment();
+        HideUpNext();
+        HidePopups();
+    }
+
     public void SetMediaInfo(string title, string subtitle, bool hasNextEpisode, bool hasPreviousEpisode = false)
     {
         TitleText.Text = title;

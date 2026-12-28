@@ -83,25 +83,39 @@ public sealed class DownloadService
 
         var totalBytes = response.Content.Headers.ContentLength ?? -1;
         long received = 0;
-
-        await using (var src = await response.Content.ReadAsStreamAsync(ct))
-        await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+        try
         {
-            var buffer = new byte[81920];
-            int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
+            await using (var src = await response.Content.ReadAsStreamAsync(ct))
+            await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
             {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                received += read;
-                if (totalBytes > 0)
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await src.ReadAsync(buffer, ct)) > 0)
                 {
-                    progress?.Report(Math.Clamp((double)received / totalBytes * 100.0, 0, 100));
+                    await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                    received += read;
+                    if (totalBytes > 0)
+                    {
+                        progress?.Report(Math.Clamp((double)received / totalBytes * 100.0, 0, 100));
+                    }
                 }
             }
-        }
 
-        if (File.Exists(targetPath)) File.Delete(targetPath);
-        File.Move(tempPath, targetPath);
+            if (File.Exists(targetPath)) File.Delete(targetPath);
+            File.Move(tempPath, targetPath);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch
+            {
+                // Best-effort cleanup of incomplete .part file.
+            }
+            throw;
+        }
 
         var entry = new DownloadedItem
         {

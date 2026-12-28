@@ -588,6 +588,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         UserDisplayName = Session.UserName;
         ConnectedServerUrl = Session.ServerUrl;
+        ClearUserCollections();
         IsAuthenticated = true;
         CurrentPage = "Home";
         StatusMessage = $"Sesión cambiada a {account.UserName}.";
@@ -1511,16 +1512,37 @@ public sealed partial class MainViewModel : ObservableObject
         StatusMessage = "Ajustes guardados.";
     }
 
+    private void ClearUserCollections()
+    {
+        Libraries.Clear();
+        ResumeItems.Clear();
+        RecentlyPlayedItems.Clear();
+        FavoritesItems.Clear();
+        CollectionsItems.Clear();
+        PlaylistsItems.Clear();
+        LatestShelves.Clear();
+        LibraryItems.Clear();
+        _allLoadedLibraryItems.Clear();
+        LibraryGenres.ReplaceAll(["Todos"]);
+        LibraryYears.ReplaceAll(["Todos"]);
+        SearchResults.Clear();
+        DetailSeasons.Clear();
+        DetailEpisodes.Clear();
+        DetailCollectionItems.Clear();
+        SimilarItems.Clear();
+        DetailItem = null;
+        HasResumeItems = false;
+        HasRecentlyPlayedItems = false;
+        HasSimilarItems = false;
+        HasDetailCollectionItems = false;
+        _watchStatsFetchedAtUtc = default;
+    }
+
     [RelayCommand]
     public void SignOut()
     {
         _sessionStore.ClearAuth(Session);
-        Libraries.Clear();
-        ResumeItems.Clear();
-        LatestShelves.Clear();
-        LibraryItems.Clear();
-        SearchResults.Clear();
-        DetailItem = null;
+        ClearUserCollections();
         IsAuthenticated = false;
         CurrentPage = "Home";
     }

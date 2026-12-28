@@ -650,6 +650,8 @@ public partial class MainWindow : Window
             : item.MediaSources.FirstOrDefault()?.Id;
         _currentPosition = startSeconds;
         _pendingResumeSeconds = startSeconds > 2 ? startSeconds : 0;
+        _lastFormattedSec = -1;
+        _lastFormattedDur = -1;
         _preferredTracksApplied = false;
         _currentDuration = item.RunTimeTicks.HasValue ? TimeSpan.FromTicks(item.RunTimeTicks.Value).TotalSeconds : 0;
         _eofHandled = false;
@@ -690,11 +692,14 @@ public partial class MainWindow : Window
         SidebarBorder.Visibility = Visibility.Collapsed;
 
         EnsureOverlay();
-        _overlay!.SetMiniMode(false);
-        _overlay.HideUpNext();
-        _overlay.HidePopups();
+        _overlay!.ResetForNewMedia();
+        _overlay.SetMiniMode(false);
         _overlay.Show();
         SyncOverlayBounds();
+        if (_audioNormEnabled)
+        {
+            _ = _mpv.SetAudioNormalizationAsync(true);
+        }
 
         // Lookup next & previous episode in background
         if (item.IsEpisode)
@@ -2114,6 +2119,8 @@ public partial class MainWindow : Window
         _currentPosition = 0;
         _currentDuration = 0;
         _pendingResumeSeconds = 0;
+        _lastFormattedSec = -1;
+        _lastFormattedDur = -1;
         _eofHandled = false;
         _upNextCancelled = true;
         _upNextTimer.Stop();
