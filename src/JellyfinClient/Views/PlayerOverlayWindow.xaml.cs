@@ -558,18 +558,29 @@ public partial class PlayerOverlayWindow : Window
         SkipSegmentBtn.Visibility = Visibility.Collapsed;
     }
 
-    public void ShowUpNext(string episodeTitle, int secondsRemaining)
+    public void ShowUpNext(string episodeTitle, int secondsRemaining, string? thumbUrl = null)
     {
         UpNextHeaderText.Text = secondsRemaining > 0
             ? $"Siguiente episodio en {secondsRemaining}s"
             : "Siguiente episodio";
         UpNextTitleText.Text = episodeTitle;
+        if (!string.IsNullOrWhiteSpace(thumbUrl))
+        {
+            Controls.CachedImage.SetSourceUrl(UpNextThumbImg, thumbUrl);
+            UpNextThumbBorder.Visibility = Visibility.Visible;
+        }
+        else if (string.IsNullOrWhiteSpace(UpNextTitleText.Text))
+        {
+            UpNextThumbBorder.Visibility = Visibility.Collapsed;
+        }
         UpNextCard.Visibility = Visibility.Visible;
     }
 
     public void HideUpNext()
     {
         UpNextCard.Visibility = Visibility.Collapsed;
+        UpNextThumbBorder.Visibility = Visibility.Collapsed;
+        Controls.CachedImage.SetSourceUrl(UpNextThumbImg, null);
     }
 
     public void HidePopups()

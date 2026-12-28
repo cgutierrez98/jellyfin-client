@@ -459,8 +459,14 @@
                     BorderThickness="0,0,0,1"
                     Padding="18,0">
                 <DockPanel LastChildFill="True">
-                    <!-- Left: Wordmark + Back Arrow -->
+                    <!-- Left: Sidebar Toggle + Wordmark + Back Arrow -->
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                        <Button Style="{StaticResource DockIconBtn}"
+                                Content="☰"
+                                FontSize="16"
+                                Margin="0,0,6,0"
+                                ToolTip="Mostrar u ocultar menú lateral"
+                                Command="{Binding ToggleSidebarCommand}"/>
                         <Button Background="Transparent"
                                 BorderThickness="0"
                                 Cursor="Hand"
@@ -836,6 +842,89 @@
                                 <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
                             </WrapPanel>
 
+                            <!-- Panoramic Hero Banner -->
+                            <Border CornerRadius="10"
+                                    Height="290"
+                                    Margin="0,0,0,26"
+                                    ClipToBounds="True"
+                                    Background="{DynamicResource BgCard}"
+                                    BorderBrush="{DynamicResource Divider}"
+                                    BorderThickness="1"
+                                    DataContext="{Binding HeroItem}"
+                                    Visibility="{Binding DataContext.HeroItem, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource NullToVis}}">
+                                <Grid>
+                                    <Image controls:CachedImage.SourceUrl="{Binding BackdropUrl}"
+                                           controls:CachedImage.DecodeWidth="1280"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="Linear"/>
+                                    <Rectangle>
+                                        <Rectangle.Fill>
+                                            <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                <GradientStop Color="#EB0B0B0B" Offset="0"/>
+                                                <GradientStop Color="#B30B0B0B" Offset="0.45"/>
+                                                <GradientStop Color="#1A0B0B0B" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Rectangle.Fill>
+                                    </Rectangle>
+                                    <StackPanel VerticalAlignment="Center" MaxWidth="560" HorizontalAlignment="Left" Margin="32,0">
+                                        <TextBlock Text="DESTACADO"
+                                                   FontSize="10.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#E50914"
+                                                   Margin="0,0,0,6"/>
+                                        <TextBlock Text="{Binding DisplayTitle}"
+                                                   FontSize="28"
+                                                   FontWeight="Black"
+                                                   Foreground="#FFFFFF"
+                                                   TextWrapping="Wrap"
+                                                   MaxHeight="76"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,10">
+                                            <TextBlock Text="{Binding CommunityRating, StringFormat=★ {0:0.0}}"
+                                                       Foreground="#46D369"
+                                                       FontSize="12.5"
+                                                       FontWeight="Bold"
+                                                       Margin="0,0,12,0"
+                                                       Visibility="{Binding CommunityRating, Converter={StaticResource NullToVis}}"/>
+                                            <TextBlock Text="{Binding ProductionYear}"
+                                                       Foreground="#E5E5E5"
+                                                       FontSize="12.5"
+                                                       Margin="0,0,12,0"
+                                                       Visibility="{Binding ProductionYear, Converter={StaticResource NullToVis}}"/>
+                                            <TextBlock Text="{Binding DurationText}"
+                                                       Foreground="#CBD5E1"
+                                                       FontSize="12.5"
+                                                       Visibility="{Binding DurationText, Converter={StaticResource NullToVis}}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Overview}"
+                                                   Foreground="#D8DCE3"
+                                                   FontSize="13"
+                                                   LineHeight="19"
+                                                   MaxHeight="58"
+                                                   TextWrapping="Wrap"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,0,0,16"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding PlayButtonLabel}"
+                                                    Style="{StaticResource NetflixPlayButton}"
+                                                    Padding="20,9"
+                                                    FontSize="13.5"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding DataContext.PlayItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="ℹ  Más info"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Background="#99505052"
+                                                    Foreground="#FFFFFF"
+                                                    Padding="16,9"
+                                                    FontSize="13.5"
+                                                    Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <!-- Continuar viendo (Resume + Next Up) -->
                             <StackPanel Margin="0,0,0,26">
                                 <DockPanel Margin="0,0,0,12">
@@ -956,11 +1045,14 @@
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
-                                <TextBlock Text="Tu Lista para ver está vacía. Añade películas o series desde su ficha con «🔖 Lista para ver»."
-                                           Foreground="{DynamicResource TextMuted}"
-                                           FontSize="14"
-                                           Margin="0,24,0,0"
-                                           Visibility="{Binding FavoritesItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Margin="0,48,0,0"
+                                            Visibility="{Binding FavoritesItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}">
+                                    <TextBlock Text="🔖" FontSize="38" HorizontalAlignment="Center" Opacity="0.7" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Tu Lista para ver está vacía" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Añade películas o series desde su ficha con «🔖 Lista para ver»." FontSize="13" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
                             </Grid>
                         </ScrollViewer>
                     </DockPanel>
@@ -969,11 +1061,26 @@
                     <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Library}"
                                Margin="28,18,28,0">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
-                            <TextBlock Text="{Binding SelectedLibrary.Name}"
-                                       FontSize="22"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource TextPrimary}"
-                                       VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedLibrary.Name}"
+                                           FontSize="22"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding LibraryCountLabel}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextMuted}"
+                                           VerticalAlignment="Center"
+                                           Margin="12,3,0,0"/>
+                                <Button Content="✕ Limpiar"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="8,3"
+                                        FontSize="11.5"
+                                        Margin="10,2,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding HasActiveLibraryFilters, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ClearLibraryFiltersCommand}"/>
+                            </StackPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Content="🎲"
                                         Style="{StaticResource SecondaryButton}"
@@ -1082,11 +1189,14 @@
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
-                                <TextBlock Text="No hay colecciones creadas en tu servidor Jellyfin."
-                                           Foreground="{DynamicResource TextMuted}"
-                                           FontSize="14"
-                                           Margin="0,24,0,0"
-                                           Visibility="{Binding CollectionsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Margin="0,48,0,0"
+                                            Visibility="{Binding CollectionsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}">
+                                    <TextBlock Text="🗂" FontSize="38" HorizontalAlignment="Center" Opacity="0.7" Margin="0,0,0,8"/>
+                                    <TextBlock Text="No hay colecciones creadas" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Crea colecciones o activa el plugin TMDb Box Sets en tu servidor Jellyfin." FontSize="13" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
                             </Grid>
                         </ScrollViewer>
                     </DockPanel>
@@ -1109,11 +1219,14 @@
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
-                                <TextBlock Text="Aún no tienes playlists. Usa «📑 Playlist» desde la ficha de cualquier película o episodio."
-                                           Foreground="{DynamicResource TextMuted}"
-                                           FontSize="14"
-                                           Margin="0,24,0,0"
-                                           Visibility="{Binding PlaylistsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Margin="0,48,0,0"
+                                            Visibility="{Binding PlaylistsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}">
+                                    <TextBlock Text="📑" FontSize="38" HorizontalAlignment="Center" Opacity="0.7" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Aún no tienes playlists" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Usa «📑 Playlist» desde la ficha de cualquier película o episodio." FontSize="13" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
                             </Grid>
                         </ScrollViewer>
                     </DockPanel>
@@ -1134,13 +1247,21 @@
                                     FontSize="12"
                                     Click="OpenDownloadsFolder_Click"/>
                         </DockPanel>
-                        <TextBlock DockPanel.Dock="Top"
-                                   Text="{Binding DownloadProgressText}"
-                                   Foreground="{StaticResource Accent}"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
+                        <DockPanel DockPanel.Dock="Top"
                                    Margin="0,0,0,12"
-                                   Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}"/>
+                                   Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}">
+                            <Button DockPanel.Dock="Right"
+                                    Content="Cancelar"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="10,4"
+                                    FontSize="11.5"
+                                    Command="{Binding CancelDownloadCommand}"/>
+                            <TextBlock Text="{Binding DownloadProgressText}"
+                                       Foreground="{StaticResource Accent}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
                             <Grid>
                                 <ItemsControl ItemsSource="{Binding DownloadedItems}">
@@ -1178,11 +1299,14 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock Text="No hay descargas guardadas. Pulsa «⬇ Descargar» en la ficha de cualquier película o episodio."
-                                           Foreground="{DynamicResource TextMuted}"
-                                           FontSize="14"
-                                           Margin="0,24,0,0"
-                                           Visibility="{Binding DownloadedItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Margin="0,48,0,0"
+                                            Visibility="{Binding DownloadedItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}">
+                                    <TextBlock Text="⬇" FontSize="38" HorizontalAlignment="Center" Opacity="0.7" Margin="0,0,0,8"/>
+                                    <TextBlock Text="No hay descargas guardadas" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Pulsa «⬇ Descargar» en la ficha de cualquier película o episodio." FontSize="13" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
                             </Grid>
                         </ScrollViewer>
                     </DockPanel>
@@ -1218,11 +1342,14 @@
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
-                                <TextBlock Text="No se encontraron resultados para tu búsqueda."
-                                           Foreground="{DynamicResource TextMuted}"
-                                           FontSize="14"
-                                           Margin="0,24,0,0"
-                                           Visibility="{Binding SearchResults.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Margin="0,48,0,0"
+                                            Visibility="{Binding SearchResults.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}">
+                                    <TextBlock Text="🔍" FontSize="38" HorizontalAlignment="Center" Opacity="0.7" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Sin resultados" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Prueba con otro término o cambia el filtro de tipo." FontSize="13" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
                             </Grid>
                         </ScrollViewer>
                     </DockPanel>
@@ -1429,13 +1556,30 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Button Style="{StaticResource SecondaryButton}"
-                                                            Padding="14,7"
+                                                    <Button Padding="14,7"
                                                             FontSize="13"
                                                             Content="{Binding Name}"
                                                             Margin="0,0,8,0"
                                                             Command="{Binding DataContext.SelectSeasonCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                            CommandParameter="{Binding}"/>
+                                                            CommandParameter="{Binding}">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Value="True">
+                                                                        <DataTrigger.Binding>
+                                                                            <MultiBinding Converter="{StaticResource EqStringsMulti}">
+                                                                                <Binding Path="Id"/>
+                                                                                <Binding Path="DataContext.SelectedSeasonId" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                                                            </MultiBinding>
+                                                                        </DataTrigger.Binding>
+                                                                        <Setter Property="Background" Value="#E50914"/>
+                                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>

@@ -62,11 +62,11 @@ public static class ThemeService
             SetBrush(res, "BgDeep", 0xF4, 0xF5, 0xF7);
             SetBrush(res, "BgSidebar", 0xFF, 0xFF, 0xFF);
             SetBrush(res, "BgCard", 0xFF, 0xFF, 0xFF);
-            SetBrush(res, "BgCardHover", 0xEC, 0xEE, 0xF2);
+            SetBrush(res, "BgCardHover", 0xE6, 0xE9, 0xEF);
             SetBrush(res, "TextPrimary", 0x14, 0x16, 0x1A);
             SetBrush(res, "TextSecondary", 0x4E, 0x56, 0x62);
             SetBrush(res, "TextMuted", 0x6F, 0x77, 0x84);
-            SetBrush(res, "Divider", 0xDC, 0xDF, 0xE5);
+            SetBrush(res, "Divider", 0xD3, 0xD7, 0xDF);
             SetBrush(res, "ChromeBg", 0xFA, 0xFA, 0xFC);
             SetBrush(res, "InputBg", 0xFF, 0xFF, 0xFF);
             SetBrush(res, "InputBorder", 0xCF, 0xD4, 0xDC);

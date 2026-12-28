@@ -21,6 +21,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly DownloadService _downloadService = new();
     private readonly Stack<string> _pageHistory = new();
     private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _downloadCts;
     private UpdateInfo? _pendingUpdate;
     private string? _cachedMpvVersion;
     private DateTime _watchStatsFetchedAtUtc;
@@ -98,6 +99,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _selectedGenre = "Todos";
     [ObservableProperty] private string _selectedYear = "Todos";
     [ObservableProperty] private string _selectedResolution = "Todas";
+    [ObservableProperty] private string _libraryCountLabel = string.Empty;
+    [ObservableProperty] private bool _hasActiveLibraryFilters;
+    [ObservableProperty] private string _selectedSeasonId = string.Empty;
+    [ObservableProperty] private bool _isSidebarVisible = true;
     [ObservableProperty] private bool _hasSavedAccounts;
     [ObservableProperty] private bool _showHomeSkeleton;
     [ObservableProperty] private bool _hasRecentlyPlayedItems;
@@ -743,7 +748,33 @@ public sealed partial class MainViewModel : ObservableObject
             _ => _allLoadedLibraryItems
         };
         LibraryItems.ReplaceAll(items);
+        UpdateLibraryFilterIndicators();
     }
+
+    private void UpdateLibraryFilterIndicators()
+    {
+        LibraryCountLabel = LibraryTotalCount > LibraryItems.Count && !HasActiveLibraryFilters
+            ? $"{LibraryItems.Count} de {LibraryTotalCount}"
+            : $"{LibraryItems.Count} títulos";
+        HasActiveLibraryFilters =
+            !string.Equals(SelectedFilter, "All", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(SelectedGenre, "Todos", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(SelectedYear, "Todos", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(SelectedResolution, "Todas", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [RelayCommand]
+    public async Task ClearLibraryFiltersAsync()
+    {
+        SelectedFilter = "All";
+        SelectedGenre = "Todos";
+        SelectedYear = "Todos";
+        SelectedResolution = "Todas";
+        await ReloadLibraryItemsAsync();
+    }
+
+    [RelayCommand]
+    public void ToggleSidebar() => IsSidebarVisible = !IsSidebarVisible;
 
     [RelayCommand]
     public async Task LoadMoreLibraryItemsAsync()
@@ -1015,6 +1046,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    partial void OnSelectedSeasonChanged(BaseItemDto? value)
+    {
+        SelectedSeasonId = value?.Id ?? string.Empty;
     }
 
     [RelayCommand]
@@ -1413,17 +1449,23 @@ public sealed partial class MainViewModel : ObservableObject
 
         IsDownloading = true;
         DownloadProgressText = "Preparando descarga...";
+        _downloadCts?.Dispose();
+        _downloadCts = new CancellationTokenSource();
         try
         {
-            var full = await _api.GetItemAsync(target.Id);
+            var full = await _api.GetItemAsync(target.Id, _downloadCts.Token);
             var source = full.MediaSources.FirstOrDefault();
             var url = _api.GetDirectPlayUrl(full.Id, source?.Id);
             var ext = source?.Container ?? "mkv";
             var progress = new Progress<double>(pct => DownloadProgressText = $"Descargando «{full.DisplayTitle}»: {pct:0}%");
 
-            await _downloadService.DownloadAsync(full, url, ext, progress);
+            await _downloadService.DownloadAsync(full, url, ext, progress, _downloadCts.Token);
             DownloadedItems.ReplaceAll(_downloadService.LoadAll());
             StatusMessage = $"✓ Descarga completada: {full.DisplayTitle}";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Descarga cancelada.";
         }
         catch (Exception ex)
         {
@@ -1433,7 +1475,15 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsDownloading = false;
             DownloadProgressText = string.Empty;
+            _downloadCts?.Dispose();
+            _downloadCts = null;
         }
+    }
+
+    [RelayCommand]
+    public void CancelDownload()
+    {
+        _downloadCts?.Cancel();
     }
 
     [RelayCommand]

@@ -109,6 +109,10 @@ public partial class MainWindow : Window
             {
                 Dispatcher.BeginInvoke(() => ShowGlobalToast(_vm.StatusMessage));
             }
+            else if (e.PropertyName == nameof(MainViewModel.IsSidebarVisible))
+            {
+                SidebarColumn.Width = _vm.IsSidebarVisible ? new GridLength(204) : new GridLength(0);
+            }
         };
 
         _mpv.PositionChanged += pos => Dispatcher.BeginInvoke(() => OnMpvPositionChanged(pos));
@@ -867,7 +871,7 @@ public partial class MainWindow : Window
         var upcoming = _vm.PlaybackQueue.FirstOrDefault() ?? _nextEpisode;
         if (upcoming is null) return;
         _upNextCountdown = seconds;
-        _overlay?.ShowUpNext(upcoming.DisplayTitle, _upNextCountdown);
+        _overlay?.ShowUpNext(upcoming.DisplayTitle, _upNextCountdown, upcoming.EpisodeThumbUrl ?? upcoming.PosterUrl);
         _upNextTimer.Start();
     }
 
@@ -889,7 +893,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            _overlay?.ShowUpNext(upcoming.DisplayTitle, _upNextCountdown);
+            _overlay?.ShowUpNext(upcoming.DisplayTitle, _upNextCountdown, upcoming.EpisodeThumbUrl ?? upcoming.PosterUrl);
         }
     }
 
