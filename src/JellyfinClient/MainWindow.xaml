@@ -1349,19 +1349,8 @@
 
                             <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22">
                                 <StackPanel>
-                                    <TextBlock Text="Motor de vídeo (mpv)" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Motor de vídeo (mpv integrado)" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
                                     <TextBlock Text="{Binding MpvStatusText}" FontSize="12" Foreground="#B3B3B3" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                                    <TextBlock Text="Ruta personalizada a mpv.exe (opcional)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
-                                    <DockPanel Margin="0,0,0,14">
-                                        <Button DockPanel.Dock="Right"
-                                                Content="Examinar..."
-                                                Style="{StaticResource SecondaryButton}"
-                                                Padding="14,9"
-                                                Margin="8,0,0,0"
-                                                Click="BrowseMpvButton_Click"/>
-                                        <TextBox Style="{StaticResource DarkTextBox}"
-                                                 Text="{Binding CustomMpvPathInput, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </DockPanel>
                                     <Grid Margin="0,0,0,14">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>

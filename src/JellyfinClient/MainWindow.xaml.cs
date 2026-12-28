@@ -740,19 +740,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BrowseMpvButton_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "Seleccionar mpv.exe",
-            Filter = "mpv executable (mpv.exe)|mpv.exe|Ejecutables (*.exe)|*.exe"
-        };
-        if (dialog.ShowDialog(this) == true)
-        {
-            _vm.CustomMpvPathInput = dialog.FileName;
-        }
-    }
-
     private Func<double, Task<System.Windows.Media.ImageSource?>>? CreateTrickplayProvider(BaseItemDto item, string? mediaSourceId)
     {
         if (item.Trickplay is null || item.Trickplay.Count == 0)

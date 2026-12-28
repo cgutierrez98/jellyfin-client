@@ -59,6 +59,39 @@ jobs:
             throw "Se encontraron archivos .pdb inesperados en publish: $($pdbs.Name -join ', ')"
           }
 
+      - name: Bundle mpv (Direct Play engine)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ 'User-Agent' = 'jellyfin-client-ci' }
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers $headers
+          $asset = $release.assets | Where-Object { $_.name -match '^mpv-x86_64-\d+.*\.7z$' -and $_.name -notmatch 'v3' } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $release.assets | Where-Object { $_.name -match '^mpv-x86_64.*\.7z$' } | Select-Object -First 1
+          }
+          if (-not $asset) {
+            throw "No se encontró el paquete mpv-x86_64 en la última release de shinchiro/mpv-winbuild-cmake."
+          }
+          Write-Host "Descargando $($asset.name)..."
+          $archive = Join-Path $env:RUNNER_TEMP 'mpv.7z'
+          $extract = Join-Path $env:RUNNER_TEMP 'mpv_extract'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          New-Item -ItemType Directory -Force -Path $extract | Out-Null
+          New-Item -ItemType Directory -Force -Path 'publish\mpv' | Out-Null
+          7z x $archive "-o$extract" -y | Out-Null
+          $mpvExe = Get-ChildItem $extract -Filter 'mpv.exe' -Recurse | Select-Object -First 1
+          if (-not $mpvExe) { throw "No se encontró mpv.exe dentro del archivo descargado." }
+          Copy-Item $mpvExe.FullName 'publish\mpv\mpv.exe' -Force
+          $d3d = Get-ChildItem $extract -Filter 'd3dcompiler_43.dll' -Recurse | Select-Object -First 1
+          if ($d3d) { Copy-Item $d3d.FullName 'publish\mpv\d3dcompiler_43.dll' -Force }
+          $fonts = Get-ChildItem $extract -Filter 'fonts.conf' -Recurse | Select-Object -First 1
+          if ($fonts) {
+            New-Item -ItemType Directory -Force -Path 'publish\mpv\mpv' | Out-Null
+            Copy-Item $fonts.FullName 'publish\mpv\mpv\fonts.conf' -Force
+          }
+          Write-Host "mpv empaquetado correctamente en publish\mpv\"
+          Get-ChildItem 'publish\mpv' -Recurse -File | Select-Object FullName, Length
+
       - name: Install WiX Toolset 6 & Extensions
         run: |
           dotnet tool install --global wix --version 6.0.2

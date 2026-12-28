@@ -14,7 +14,7 @@ Cliente de escritorio nativo en **.NET 10 / WPF** con interfaz oscura, barra lat
 ## Requisitos
 - Windows 10/11 (x64)
 - Runtime de .NET 10 Desktop
-- **`mpv`** (instalación rápida: `winget install shinchiro.mpv`)
+- **`mpv` ya viene incluido** dentro del instalador `.msi` (no hace falta instalar nada aparte).
 
 ## Compilar y generar el instalador localmente
 ```powershell
