@@ -381,4 +381,52 @@ public class CoreTests
         Assert.Equal($"{2.0:0.00} GB", gbItem.SizeText);
         Assert.Equal($"{250.0:0.0} MB", mbItem.SizeText);
     }
+
+    [Fact]
+    public void GetHlsStreamUrl_BuildsValidTranscodeUrl()
+    {
+        using var api = new JellyfinApiClient();
+        api.ConfigureSession(new SessionData
+        {
+            ServerUrl = "http://192.168.1.50:8096",
+            UserId = "u1",
+            AccessToken = "tok-99"
+        });
+
+        var url = api.GetHlsStreamUrl("item-7", "ms-2", 10);
+        Assert.Equal(
+            "http://192.168.1.50:8096/Videos/item-7/master.m3u8?api_key=tok-99&VideoCodec=h264&AudioCodec=aac&MaxStreamingBitrate=10000000&TranscodingMaxAudioChannels=2&MediaSourceId=ms-2",
+            url);
+    }
+
+    [Fact]
+    public void XamlSmokeTest_InstantiatesPlayerOverlayAndMainWindow()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (System.Windows.Application.Current is null)
+                {
+                    var app = new JellyfinClient.App();
+                    app.InitializeComponent();
+                }
+
+                var main = new JellyfinClient.MainWindow();
+                var overlay = new JellyfinClient.Views.PlayerOverlayWindow();
+                overlay.Close();
+                main.Close();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
+    }
 }

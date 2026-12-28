@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:JellyfinClient.Controls"
         Title="Jellyfin"
-        Icon="pack://application:,,,/Assets/app.ico"
+        Icon="pack://application:,,,/JellyfinClient;component/Assets/app.ico"
         Width="1380"
         Height="840"
         MinWidth="960"
@@ -1861,7 +1861,20 @@
                                     <CheckBox Content="Reproducir automáticamente el siguiente episodio"
                                               IsChecked="{Binding AutoPlayNext}"
                                               Foreground="{DynamicResource TextPrimary}"
-                                              Margin="0,0,0,16"/>
+                                              Margin="0,0,0,14"/>
+                                    <TextBlock Text="Calidad de reproducción (red remota)" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="QualityCombo"
+                                              Width="250"
+                                              Height="34"
+                                              HorizontalAlignment="Left"
+                                              Margin="0,0,0,16"
+                                              SelectedIndex="0"
+                                              SelectionChanged="QualityCombo_SelectionChanged">
+                                        <ComboBoxItem Content="Original (Direct Play)" Tag="0"/>
+                                        <ComboBoxItem Content="20 Mbps (1080p alto)" Tag="20"/>
+                                        <ComboBoxItem Content="10 Mbps (1080p)" Tag="10"/>
+                                        <ComboBoxItem Content="4 Mbps (720p)" Tag="4"/>
+                                    </ComboBox>
                                     <Button Content="Guardar ajustes"
                                             Style="{StaticResource PrimaryButton}"
                                             HorizontalAlignment="Left"

@@ -35,8 +35,8 @@ public sealed partial class MainViewModel : ObservableObject
         ServerUrlInput = string.IsNullOrWhiteSpace(Session.ServerUrl)
             ? "http://localhost:8096"
             : Session.ServerUrl;
-        CustomMpvPathInput = Session.CustomMpvPath ?? string.Empty;
         AutoPlayNext = Session.AutoPlayNext;
+        SelectedQualityMbps = Session.MaxStreamingBitrateMbps;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
         GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
@@ -232,10 +232,19 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     // Settings
-    [ObservableProperty] private string _customMpvPathInput = string.Empty;
+    [ObservableProperty] private int _selectedQualityMbps;
     [ObservableProperty] private string _mpvStatusText = string.Empty;
     [ObservableProperty] private bool _isMpvFound;
     [ObservableProperty] private bool _autoPlayNext = true;
+
+    partial void OnSelectedQualityMbpsChanged(int value)
+    {
+        if (Session.MaxStreamingBitrateMbps != value)
+        {
+            Session.MaxStreamingBitrateMbps = value;
+            _sessionStore.Save(Session);
+        }
+    }
 
     public async Task InitializeAsync()
     {
@@ -1519,8 +1528,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         RefreshMpvStatus();
         CacheSummaryText = ImageCacheService.GetCacheSummary();
-        CustomMpvPathInput = Session.CustomMpvPath ?? string.Empty;
         AutoPlayNext = Session.AutoPlayNext;
+        SelectedQualityMbps = Session.MaxStreamingBitrateMbps;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
         GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
@@ -1563,9 +1572,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void SaveSettings()
     {
-        Session.CustomMpvPath = string.IsNullOrWhiteSpace(CustomMpvPathInput)
-            ? null
-            : CustomMpvPathInput.Trim();
+        Session.MaxStreamingBitrateMbps = SelectedQualityMbps;
         Session.AutoPlayNext = AutoPlayNext;
         Session.PreferredAudioLang = string.IsNullOrWhiteSpace(PreferredAudioLangInput)
             ? null

@@ -498,6 +498,19 @@ public sealed class JellyfinApiClient : IDisposable
         return url;
     }
 
+    public string GetHlsStreamUrl(string itemId, string? mediaSourceId, int maxBitrateMbps)
+    {
+        EnsureAuthenticated();
+        var bps = Math.Max(1, maxBitrateMbps) * 1_000_000;
+        var url =
+            $"{_serverUrl}/Videos/{Uri.EscapeDataString(itemId)}/master.m3u8?api_key={Uri.EscapeDataString(_accessToken)}&VideoCodec=h264&AudioCodec=aac&MaxStreamingBitrate={bps}&TranscodingMaxAudioChannels=2";
+        if (!string.IsNullOrWhiteSpace(mediaSourceId))
+        {
+            url += $"&MediaSourceId={Uri.EscapeDataString(mediaSourceId)}";
+        }
+        return url;
+    }
+
     public string GetImageUrl(string itemId, string imageType = "Primary", int maxWidth = 420, string? tag = null)
     {
         if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(itemId))

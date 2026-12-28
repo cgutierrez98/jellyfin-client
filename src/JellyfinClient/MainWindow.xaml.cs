@@ -104,6 +104,16 @@ public partial class MainWindow : Window
             if (e.PropertyName == nameof(MainViewModel.CurrentPage))
             {
                 Dispatcher.BeginInvoke(AnimatePageTransition);
+                if (_vm.CurrentPage == "Settings")
+                {
+                    QualityCombo.SelectedIndex = _vm.Session.MaxStreamingBitrateMbps switch
+                    {
+                        20 => 1,
+                        10 => 2,
+                        4 => 3,
+                        _ => 0
+                    };
+                }
             }
             else if (e.PropertyName == nameof(MainViewModel.StatusMessage) && !string.IsNullOrWhiteSpace(_vm.StatusMessage))
             {
@@ -752,8 +762,10 @@ public partial class MainWindow : Window
             }
         }
 
-        var directUrl = _api.GetDirectPlayUrl(item.Id, _playingMediaSourceId);
-        await _mpv.LoadUrlAsync(directUrl, startSeconds, item.DisplayTitle);
+        var streamUrl = _vm.Session.MaxStreamingBitrateMbps > 0
+            ? _api.GetHlsStreamUrl(item.Id, _playingMediaSourceId, _vm.Session.MaxStreamingBitrateMbps)
+            : _api.GetDirectPlayUrl(item.Id, _playingMediaSourceId);
+        await _mpv.LoadUrlAsync(streamUrl, startSeconds, item.DisplayTitle);
         _progressReportTimer.Start();
 
         try
@@ -2087,6 +2099,15 @@ public partial class MainWindow : Window
     {
         _vm.SearchQuery = string.Empty;
         GlobalSearchBox.Focus();
+    }
+
+    private void QualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string tag } } || !int.TryParse(tag, out var mbps))
+        {
+            return;
+        }
+        _vm.SelectedQualityMbps = mbps;
     }
 
     private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

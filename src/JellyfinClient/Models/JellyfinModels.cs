@@ -11,6 +11,7 @@ public sealed class SessionData
     public string DeviceId { get; set; } = Guid.NewGuid().ToString("N");
     public double Volume { get; set; } = 100;
     public string? CustomMpvPath { get; set; }
+    public int MaxStreamingBitrateMbps { get; set; } = 0; // 0 = Direct Play (Original)
     public bool AutoPlayNext { get; set; } = true;
     public string? PreferredAudioLang { get; set; }
     public string? PreferredSubLang { get; set; }
