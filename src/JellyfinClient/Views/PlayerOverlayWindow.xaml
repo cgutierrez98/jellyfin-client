@@ -347,6 +347,9 @@
                 Cursor="Hand"
                 Content="Saltar intro  ⏭"
                 Click="SkipSegment_Click">
+            <Button.RenderTransform>
+                <TranslateTransform x:Name="SkipSegmentTransform" Y="0"/>
+            </Button.RenderTransform>
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd"
@@ -378,6 +381,9 @@
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="16">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="UpNextCardTransform" Y="0"/>
+            </Border.RenderTransform>
             <StackPanel>
                 <DockPanel Margin="0,0,0,12">
                     <Border x:Name="UpNextThumbBorder"
@@ -435,6 +441,9 @@
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="8">
+            <Border.RenderTransform>
+                <TranslateTransform Y="0"/>
+            </Border.RenderTransform>
             <StackPanel>
                 <TextBlock Text="CAPÍTULOS" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="8,4,8,6"/>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="280">
@@ -455,6 +464,9 @@
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="8">
+            <Border.RenderTransform>
+                <TranslateTransform Y="0"/>
+            </Border.RenderTransform>
             <StackPanel>
                 <TextBlock Text="VELOCIDAD" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="8,4,8,6"/>
                 <StackPanel x:Name="SpeedPanel"/>
@@ -475,6 +487,9 @@
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="8">
+            <Border.RenderTransform>
+                <TranslateTransform Y="0"/>
+            </Border.RenderTransform>
             <StackPanel>
                 <TextBlock Text="PISTAS DE AUDIO (A)" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="8,4,8,6"/>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230">
@@ -506,6 +521,9 @@
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="10">
+            <Border.RenderTransform>
+                <TranslateTransform Y="0"/>
+            </Border.RenderTransform>
             <StackPanel>
                 <TextBlock Text="SUBTÍTULOS (C)" FontSize="10" FontWeight="Bold" Foreground="#B3B3B3" Margin="6,2,6,6"/>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="210">
@@ -534,6 +552,7 @@
         <!-- Seek Hover Tooltip (placed in RootGrid so it is NEVER clipped by SeekBarHitArea) -->
         <Border x:Name="SeekHoverTip"
                 Visibility="Collapsed"
+                CacheMode="BitmapCache"
                 Background="#EE141414"
                 BorderBrush="#66FFFFFF"
                 BorderThickness="1"

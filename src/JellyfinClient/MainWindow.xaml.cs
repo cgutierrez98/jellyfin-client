@@ -1610,6 +1610,9 @@ public partial class MainWindow : Window
 
     private void AnimateSidebarToggle(bool show)
     {
+        var wasCollapsed = SidebarBorder.Visibility != Visibility.Visible;
+        var fromOpacity = wasCollapsed ? 0.0 : SidebarBorder.Opacity;
+
         CancelActiveSidebarAnimation();
         SidebarBorder.BeginAnimation(OpacityProperty, null);
 
@@ -1618,6 +1621,7 @@ public partial class MainWindow : Window
 
         if (!SystemParameters.ClientAreaAnimation)
         {
+            SidebarBorder.CacheMode = null;
             SidebarColumn.Width = new GridLength(targetWidth);
             SidebarBorder.Opacity = targetOpacity;
             SidebarBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -1632,29 +1636,28 @@ public partial class MainWindow : Window
         var startWidth = SidebarColumn.ActualWidth;
         if (Math.Abs(targetWidth - startWidth) < 1)
         {
+            SidebarBorder.CacheMode = null;
             SidebarColumn.Width = new GridLength(targetWidth);
             SidebarBorder.Opacity = targetOpacity;
             SidebarBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             return;
         }
 
-        if (SystemParameters.ClientAreaAnimation)
-        {
-            SidebarToggleRotate.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty,
-                new DoubleAnimation(0, 90, TimeSpan.FromMilliseconds(140))
-                {
-                    AutoReverse = true,
-                    EasingFunction = SharedCubicOut,
-                    FillBehavior = FillBehavior.Stop
-                });
-        }
+        SidebarToggleRotate.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty,
+            new DoubleAnimation(0, 90, TimeSpan.FromMilliseconds(140))
+            {
+                AutoReverse = true,
+                EasingFunction = SharedCubicOut,
+                FillBehavior = FillBehavior.Stop
+            });
 
         var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         const double durationSec = 0.22;
         var lastRounded = Math.Round(startWidth);
 
+        SidebarBorder.CacheMode = TransitionBitmapCache;
         SidebarBorder.Opacity = targetOpacity;
-        SidebarBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 0 : 1, targetOpacity, TimeSpan.FromMilliseconds(190))
+        SidebarBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(fromOpacity, targetOpacity, TimeSpan.FromMilliseconds(190))
         {
             EasingFunction = SharedCubicOut,
             FillBehavior = FillBehavior.Stop
@@ -1676,6 +1679,7 @@ public partial class MainWindow : Window
             if (t >= 1)
             {
                 CancelActiveSidebarAnimation();
+                SidebarBorder.CacheMode = null;
                 SidebarColumn.Width = new GridLength(targetWidth);
                 if (!show)
                 {
@@ -2456,12 +2460,14 @@ public partial class MainWindow : Window
         _overlay?.Hide();
         Hide();
 
-        // Save window geometry for next launch
-        if (!_isFullscreen)
+        // Save window geometry for next launch (guard against NaN/Infinity if closed before shown)
+        if (!_isFullscreen && IsLoaded)
         {
             _vm.Session.WindowMaximized = WindowState == WindowState.Maximized;
             var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-            if (bounds.Width >= 960 && bounds.Height >= 620)
+            if (double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top) &&
+                double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height) &&
+                bounds.Width >= 960 && bounds.Height >= 620)
             {
                 _vm.Session.WindowLeft = bounds.Left;
                 _vm.Session.WindowTop = bounds.Top;

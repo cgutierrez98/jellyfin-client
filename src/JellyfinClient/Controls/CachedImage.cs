@@ -27,7 +27,6 @@ public static class CachedImage
             EasingFunction = ease,
             FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop
         };
-        System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(anim, 60);
         anim.Freeze();
         return anim;
     }

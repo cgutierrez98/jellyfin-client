@@ -305,11 +305,6 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="CardRoot" Property="BorderBrush" Value="#E50914"/>
                                 <Setter TargetName="CardRoot" Property="Background" Value="{DynamicResource BgCardHover}"/>
-                                <Setter TargetName="CardRoot" Property="CacheMode">
-                                    <Setter.Value>
-                                        <BitmapCache RenderAtScale="1.05" SnapsToDevicePixels="False"/>
-                                    </Setter.Value>
-                                </Setter>
                                 <Setter Property="Panel.ZIndex" Value="10"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>

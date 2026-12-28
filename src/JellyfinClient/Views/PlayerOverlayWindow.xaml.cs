@@ -549,8 +549,13 @@ public partial class PlayerOverlayWindow : Window
             SkipSegmentBtn.Visibility = Visibility.Collapsed;
             return;
         }
+        var wasHidden = SkipSegmentBtn.Visibility != Visibility.Visible;
         SkipSegmentBtn.Content = label;
         SkipSegmentBtn.Visibility = Visibility.Visible;
+        if (wasHidden)
+        {
+            AnimateFadeSlideIn(SkipSegmentBtn, SkipSegmentTransform, 12, 170);
+        }
     }
 
     public void HideSkipSegment()
@@ -573,7 +578,12 @@ public partial class PlayerOverlayWindow : Window
         {
             UpNextThumbBorder.Visibility = Visibility.Collapsed;
         }
+        var wasHidden = UpNextCard.Visibility != Visibility.Visible;
         UpNextCard.Visibility = Visibility.Visible;
+        if (wasHidden)
+        {
+            AnimateFadeSlideIn(UpNextCard, UpNextCardTransform, 14, 180);
+        }
     }
 
     public void HideUpNext()
