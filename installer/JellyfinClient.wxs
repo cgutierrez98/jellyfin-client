@@ -43,6 +43,23 @@
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
     </UI>
 
+    <!-- Remove user data (%LOCALAPPDATA%\JellyfinClient) on full uninstall, NOT on upgrades -->
+    <SetProperty Id="RemoveUserData"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c rd /s /q &quot;[LocalAppDataFolder]JellyfinClient&quot;"
+                 Before="RemoveUserData"
+                 Sequence="execute" />
+    <CustomAction Id="RemoveUserData"
+                  DllEntry="WixQuietExec"
+                  BinaryRef="Wix4UtilCA_X64"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveUserData"
+              After="InstallInitialize"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="Jellyfin Client" />
     </StandardDirectory>
