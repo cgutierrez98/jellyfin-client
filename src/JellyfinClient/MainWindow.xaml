@@ -8,7 +8,7 @@
         Height="840"
         MinWidth="960"
         MinHeight="620"
-        Background="{StaticResource BgDeep}"
+        Background="{DynamicResource BgDeep}"
         WindowStartupLocation="CenterScreen"
         AllowDrop="True"
         DragOver="MainWindow_DragOver"
@@ -48,10 +48,10 @@
                 </Button.ContextMenu>
                 <StackPanel>
                     <Grid Height="{Binding DataContext.PosterHeight, RelativeSource={RelativeSource AncestorType=Window}}"
-                          Background="#1A1A1A">
+                          Background="{DynamicResource CardPlaceholderBg}">
                         <TextBlock Text="▶"
                                    FontSize="26"
-                                   Foreground="#333333"
+                                   Foreground="{DynamicResource CardPlaceholderFg}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"/>
                         <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
@@ -124,17 +124,17 @@
                     <!-- 3-line card metadata -->
                     <StackPanel Margin="7,6,7,8">
                         <TextBlock Text="{Binding CardTitle}"
-                                   Foreground="#FFFFFF"
+                                   Foreground="{DynamicResource TextPrimary}"
                                    FontSize="12.5"
                                    FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{Binding CardLine2}"
-                                   Foreground="#B3B3B3"
+                                   Foreground="{DynamicResource TextSecondary}"
                                    FontSize="11"
                                    Margin="0,1,0,0"
                                    TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{Binding CardLine3}"
-                                   Foreground="#808080"
+                                   Foreground="{DynamicResource TextMuted}"
                                    FontSize="10.5"
                                    Margin="0,1,0,0"
                                    Visibility="{Binding CardLine3, Converter={StaticResource NullToVis}}"/>
@@ -174,8 +174,8 @@
                 </Button.ContextMenu>
                 <StackPanel>
                     <Grid Height="{Binding DataContext.PosterHeight, RelativeSource={RelativeSource AncestorType=Window}}"
-                          Background="#1A1A1A">
-                        <TextBlock Text="▶" FontSize="26" Foreground="#333333" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          Background="{DynamicResource CardPlaceholderBg}">
+                        <TextBlock Text="▶" FontSize="26" Foreground="{DynamicResource CardPlaceholderFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
                                controls:CachedImage.DecodeWidth="340"
                                Stretch="UniformToFill"
@@ -275,9 +275,9 @@
                         </Border>
                     </Grid>
                     <StackPanel Margin="7,6,7,8">
-                        <TextBlock Text="{Binding CardTitle}" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding CardLine2}" Foreground="#B3B3B3" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding CardLine3}" Foreground="#808080" FontSize="10.5" Margin="0,1,0,0"
+                        <TextBlock Text="{Binding CardTitle}" Foreground="{DynamicResource TextPrimary}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine2}" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine3}" Foreground="{DynamicResource TextMuted}" FontSize="10.5" Margin="0,1,0,0"
                                    Visibility="{Binding CardLine3, Converter={StaticResource NullToVis}}"/>
                     </StackPanel>
                 </StackPanel>
@@ -286,7 +286,7 @@
 
         <Style x:Key="SideNavBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#B3B3B3"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="FontSize" Value="13.5"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Padding" Value="14,9"/>
@@ -308,8 +308,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#1E1E1E"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavHoverBg}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -319,7 +319,7 @@
 
         <Style x:Key="DockIconBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#E5E5E5"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="8,6"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -332,8 +332,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2A2A2A"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavHoverBg}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -415,7 +415,7 @@
 
         <!-- AUTHENTICATED DESKTOP SHELL -->
         <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource BoolToVis}}"
-              Background="{StaticResource BgDeep}">
+              Background="{DynamicResource BgDeep}">
             <Grid.RowDefinitions>
                 <RowDefinition x:Name="TopBarRow" Height="56"/>
                 <RowDefinition Height="*"/>
@@ -425,8 +425,8 @@
             <!-- 1. TOP UTILITY BAR (Logo + Back + Search + Actions + Avatar) -->
             <Border x:Name="TopNavBar"
                     Grid.Row="0"
-                    Background="#0B0B0B"
-                    BorderBrush="#1F1F1F"
+                    Background="{DynamicResource ChromeBg}"
+                    BorderBrush="{DynamicResource Divider}"
                     BorderThickness="0,0,0,1"
                     Padding="18,0">
                 <DockPanel LastChildFill="True">
@@ -507,19 +507,19 @@
                                  Style="{StaticResource DarkTextBox}"
                                  Padding="34,7,30,7"
                                  FontSize="13"
-                                 Background="#1C1C1C"
-                                 BorderBrush="#2C2C2C"
+                                 Background="{DynamicResource InputBg}"
+                                 BorderBrush="{DynamicResource InputBorder}"
                                  ToolTip="Buscar (Ctrl+K / Ctrl+F)"
                                  Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock Text="🔍"
                                    FontSize="12"
-                                   Foreground="#808080"
+                                   Foreground="{DynamicResource TextMuted}"
                                    VerticalAlignment="Center"
                                    Margin="11,0,0,0"
                                    IsHitTestVisible="False"/>
                         <TextBlock Text="Buscar películas, series, anime... (Ctrl+K)"
                                    FontSize="12.5"
-                                   Foreground="#6E6E6E"
+                                   Foreground="{DynamicResource TextMuted}"
                                    VerticalAlignment="Center"
                                    Margin="35,0,30,0"
                                    IsHitTestVisible="False">
@@ -558,8 +558,8 @@
                 <!-- LEFT SIDEBAR -->
                 <Border x:Name="SidebarBorder"
                         Grid.Column="0"
-                        Background="#0E0E0E"
-                        BorderBrush="#1F1F1F"
+                        Background="{DynamicResource BgSidebar}"
+                        BorderBrush="{DynamicResource Divider}"
                         BorderThickness="0,0,1,0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,12">
                         <StackPanel>
@@ -569,9 +569,9 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsHomeActive}" Value="True">
-                                                <Setter Property="Background" Value="#202020"/>
+                                                <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
                                                 <Setter Property="BorderBrush" Value="#E50914"/>
-                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -584,9 +584,9 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsFavoritesActive}" Value="True">
-                                                <Setter Property="Background" Value="#202020"/>
+                                                <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
                                                 <Setter Property="BorderBrush" Value="#E50914"/>
-                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -599,9 +599,9 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsCollectionsActive}" Value="True">
-                                                <Setter Property="Background" Value="#202020"/>
+                                                <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
                                                 <Setter Property="BorderBrush" Value="#E50914"/>
-                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -609,12 +609,12 @@
                                 </Button.Style>
                             </Button>
 
-                            <Border Height="1" Background="#1F1F1F" Margin="14,12"/>
+                            <Border Height="1" Background="{DynamicResource Divider}" Margin="14,12"/>
 
                             <TextBlock Text="BIBLIOTECAS"
                                        FontSize="10"
                                        FontWeight="Bold"
-                                       Foreground="#666666"
+                                       Foreground="{DynamicResource TextMuted}"
                                        Margin="20,4,12,8"/>
 
                             <ItemsControl ItemsSource="{Binding Libraries}">
@@ -633,9 +633,9 @@
                                                                     <Binding Path="DataContext.SelectedLibraryId" RelativeSource="{RelativeSource AncestorType=Window}"/>
                                                                 </MultiBinding>
                                                             </DataTrigger.Binding>
-                                                            <Setter Property="Background" Value="#202020"/>
+                                                            <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
                                                             <Setter Property="BorderBrush" Value="#E50914"/>
-                                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                                                             <Setter Property="FontWeight" Value="Bold"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
@@ -650,7 +650,7 @@
                 </Border>
 
                 <!-- MAIN CONTENT -->
-                <Grid x:Name="ContentHost" Grid.Column="1" Background="{StaticResource BgDeep}">
+                <Grid x:Name="ContentHost" Grid.Column="1" Background="{DynamicResource BgDeep}">
                     <Grid.RenderTransform>
                         <TranslateTransform x:Name="ContentHostTransform" Y="0"/>
                     </Grid.RenderTransform>
@@ -672,7 +672,7 @@
                             VerticalAlignment="Bottom"
                             Margin="24,0,0,22"
                             Panel.ZIndex="25"
-                            Background="#EE1A1A1A"
+                            Background="{DynamicResource ToastBg}"
                             BorderBrush="#44E50914"
                             BorderThickness="1"
                             CornerRadius="8"
@@ -681,12 +681,12 @@
                             <TranslateTransform x:Name="GlobalToastTransform" Y="0"/>
                         </Border.RenderTransform>
                         <Border.Effect>
-                            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.55" Color="#000000"/>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.35" Color="#000000"/>
                         </Border.Effect>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="GlobalToastText"
                                        Text="{Binding StatusMessage}"
-                                       Foreground="#FFFFFF"
+                                       Foreground="{DynamicResource TextPrimary}"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center"/>
@@ -722,9 +722,9 @@
                                   Padding="28,18,28,28">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,18">
-                                <TextBlock Text="Inicio" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                <TextBlock Text="Inicio" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="▦" Foreground="#808080" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Text="▦" Foreground="{DynamicResource TextMuted}" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                     <Slider Width="92"
                                             Minimum="128"
                                             Maximum="228"
@@ -740,7 +740,7 @@
                                     <TextBlock Text="Continuar viendo"
                                                FontSize="17"
                                                FontWeight="Bold"
-                                               Foreground="#FFFFFF"
+                                               Foreground="{DynamicResource TextPrimary}"
                                                VerticalAlignment="Center"/>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
                                                 Visibility="{Binding HasResumeItems, Converter={StaticResource BoolToVis}}">
@@ -764,7 +764,7 @@
                                     </ItemsControl>
                                 </ScrollViewer>
                                 <TextBlock Text="Todavía no hay películas ni episodios empezados."
-                                           Foreground="#808080"
+                                           Foreground="{DynamicResource TextMuted}"
                                            FontSize="13"
                                            Visibility="{Binding HasResumeItems, Converter={StaticResource InvertBoolToVis}}"/>
                             </StackPanel>
@@ -778,7 +778,7 @@
                                                 <TextBlock Text="{Binding Title}"
                                                            FontSize="17"
                                                            FontWeight="Bold"
-                                                           Foreground="#FFFFFF"
+                                                           Foreground="{DynamicResource TextPrimary}"
                                                            VerticalAlignment="Center"/>
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                                     <Button Style="{StaticResource DockIconBtn}" Content="‹" FontSize="18" Padding="8,2"
@@ -813,7 +813,7 @@
                                    Text="Lista para ver"
                                    FontSize="22"
                                    FontWeight="Bold"
-                                   Foreground="#FFFFFF"
+                                   Foreground="{DynamicResource TextPrimary}"
                                    Margin="0,0,0,18"/>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
                             <Grid>
@@ -825,7 +825,7 @@
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
                                 <TextBlock Text="Tu Lista para ver está vacía. Añade películas o series desde su ficha con «🔖 Lista para ver»."
-                                           Foreground="#808080"
+                                           Foreground="{DynamicResource TextMuted}"
                                            FontSize="14"
                                            Margin="0,24,0,0"
                                            Visibility="{Binding FavoritesItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
@@ -840,7 +840,7 @@
                             <TextBlock Text="{Binding SelectedLibrary.Name}"
                                        FontSize="22"
                                        FontWeight="Bold"
-                                       Foreground="#FFFFFF"
+                                       Foreground="{DynamicResource TextPrimary}"
                                        VerticalAlignment="Center"/>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Slider Width="84"
@@ -910,7 +910,7 @@
                                    Text="Colecciones y sagas"
                                    FontSize="22"
                                    FontWeight="Bold"
-                                   Foreground="#FFFFFF"
+                                   Foreground="{DynamicResource TextPrimary}"
                                    Margin="0,0,0,18"/>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
                             <Grid>
@@ -922,7 +922,7 @@
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
                                 <TextBlock Text="No hay colecciones creadas en tu servidor Jellyfin."
-                                           Foreground="#808080"
+                                           Foreground="{DynamicResource TextMuted}"
                                            FontSize="14"
                                            Margin="0,24,0,0"
                                            Visibility="{Binding CollectionsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
@@ -937,7 +937,7 @@
                             <TextBlock Text="Resultados de búsqueda"
                                        FontSize="22"
                                        FontWeight="Bold"
-                                       Foreground="#FFFFFF"
+                                       Foreground="{DynamicResource TextPrimary}"
                                        VerticalAlignment="Center"/>
                             <ComboBox x:Name="SearchTypeCombo"
                                       DockPanel.Dock="Right"
@@ -962,7 +962,7 @@
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
                                 <TextBlock Text="No se encontraron resultados para tu búsqueda."
-                                           Foreground="#808080"
+                                           Foreground="{DynamicResource TextMuted}"
                                            FontSize="14"
                                            Margin="0,24,0,0"
                                            Visibility="{Binding SearchResults.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
@@ -980,14 +980,7 @@
                                        Stretch="UniformToFill"
                                        Opacity="0.55"
                                        RenderOptions.BitmapScalingMode="Linear"/>
-                                <Rectangle>
-                                    <Rectangle.Fill>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#44141414" Offset="0"/>
-                                            <GradientStop Color="#FF141414" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Rectangle.Fill>
-                                </Rectangle>
+                                <Rectangle Fill="{DynamicResource DetailBackdropFade}"/>
                             </Grid>
 
                             <StackPanel Margin="32,26,32,40">
@@ -997,7 +990,7 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" CornerRadius="6" ClipToBounds="True" Height="310" Background="{StaticResource BgCard}">
+                                    <Border Grid.Column="0" CornerRadius="6" ClipToBounds="True" Height="310" Background="{DynamicResource BgCard}">
                                         <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
                                                controls:CachedImage.DecodeWidth="340"
                                                Stretch="UniformToFill"
@@ -1008,7 +1001,7 @@
                                         <TextBlock Text="{Binding DisplayTitle}"
                                                    FontSize="32"
                                                    FontWeight="Black"
-                                                   Foreground="#FFFFFF"
+                                                   Foreground="{DynamicResource TextPrimary}"
                                                    TextWrapping="Wrap"/>
 
                                         <StackPanel Orientation="Horizontal" Margin="0,10,0,16">
@@ -1019,23 +1012,23 @@
                                                        Margin="0,0,14,0"
                                                        Visibility="{Binding CommunityRating, Converter={StaticResource NullToVis}}"/>
                                             <TextBlock Text="{Binding ProductionYear}"
-                                                       Foreground="#E5E5E5"
+                                                       Foreground="{DynamicResource TextPrimary}"
                                                        FontSize="13.5"
                                                        Margin="0,0,14,0"
                                                        Visibility="{Binding ProductionYear, Converter={StaticResource NullToVis}}"/>
                                             <TextBlock Text="{Binding DurationText}"
-                                                       Foreground="#E5E5E5"
+                                                       Foreground="{DynamicResource TextPrimary}"
                                                        FontSize="13.5"
                                                        Margin="0,0,14,0"
                                                        Visibility="{Binding DurationText, Converter={StaticResource NullToVis}}"/>
                                             <TextBlock Text="{Binding OfficialRating}"
-                                                       Foreground="#B3B3B3"
+                                                       Foreground="{DynamicResource TextSecondary}"
                                                        FontSize="12.5"
                                                        Visibility="{Binding OfficialRating, Converter={StaticResource NullToVis}}"/>
                                         </StackPanel>
 
                                         <TextBlock Text="{Binding Overview}"
-                                                   Foreground="#E5E5E5"
+                                                   Foreground="{DynamicResource TextPrimary}"
                                                    FontSize="14.5"
                                                    LineHeight="21"
                                                    MaxWidth="700"
@@ -1054,19 +1047,19 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border Background="#222222"
-                                                            BorderBrush="#383838"
+                                                    <Border Background="{DynamicResource ChipBg}"
+                                                            BorderBrush="{DynamicResource Divider}"
                                                             BorderThickness="1"
                                                             CornerRadius="12"
                                                             Padding="10,3"
                                                             Margin="0,0,6,4">
-                                                        <TextBlock Text="{Binding}" Foreground="#E5E5E5" FontSize="11.5" FontWeight="Medium"/>
+                                                        <TextBlock Text="{Binding}" Foreground="{DynamicResource TextPrimary}" FontSize="11.5" FontWeight="Medium"/>
                                                     </Border>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <Border Background="#181818"
-                                                BorderBrush="#2E2E2E"
+                                        <Border Background="{DynamicResource BgCard}"
+                                                BorderBrush="{DynamicResource Divider}"
                                                 BorderThickness="1"
                                                 CornerRadius="4"
                                                 Padding="9,3"
@@ -1074,14 +1067,14 @@
                                                 Margin="0,0,0,16"
                                                 Visibility="{Binding TechInfoText, Converter={StaticResource NullToVis}}">
                                             <TextBlock Text="{Binding TechInfoText}"
-                                                       Foreground="#9E9E9E"
+                                                       Foreground="{DynamicResource TextSecondary}"
                                                        FontSize="11"
                                                        FontWeight="SemiBold"/>
                                         </Border>
 
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14"
                                                     Visibility="{Binding HasMultipleMediaSources, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="Versión:" Foreground="#B3B3B3" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <TextBlock Text="Versión:" Foreground="{DynamicResource TextSecondary}" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                             <ComboBox Width="300"
                                                       Height="32"
                                                       ItemsSource="{Binding MediaSources}"
@@ -1128,7 +1121,7 @@
                                 <!-- Collection Items (BoxSet) -->
                                 <StackPanel Visibility="{Binding DataContext.HasDetailCollectionItems, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
                                             Margin="0,0,0,28">
-                                    <TextBlock Text="Elementos en esta colección" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,14"/>
+                                    <TextBlock Text="Elementos en esta colección" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,14"/>
                                     <ItemsControl ItemsSource="{Binding DataContext.DetailCollectionItems, RelativeSource={RelativeSource AncestorType=Window}}"
                                                   ItemTemplate="{StaticResource PosterCardTemplate}">
                                         <ItemsControl.ItemsPanel>
@@ -1142,7 +1135,7 @@
                                 <!-- Seasons & Episodes -->
                                 <StackPanel Visibility="{Binding IsSeries, Converter={StaticResource BoolToVis}}">
                                     <DockPanel Margin="0,0,0,12">
-                                        <TextBlock Text="Episodios" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Episodios" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Button Content="✓  Temporada vista"
                                                     Style="{StaticResource SecondaryButton}"
@@ -1189,18 +1182,18 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border CornerRadius="6"
-                                                        BorderBrush="#262626"
+                                                        BorderBrush="{DynamicResource Divider}"
                                                         BorderThickness="1"
                                                         Padding="16,14"
                                                         Margin="0,0,0,6"
                                                         Opacity="{Binding EpisodeRowOpacity}">
                                                     <Border.Style>
                                                         <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="{StaticResource BgCard}"/>
+                                                            <Setter Property="Background" Value="{DynamicResource BgCard}"/>
                                                             <Style.Triggers>
                                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter Property="Background" Value="#242424"/>
-                                                                    <Setter Property="BorderBrush" Value="#3D3D3D"/>
+                                                                    <Setter Property="Background" Value="{DynamicResource BgCardHover}"/>
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}"/>
                                                                 </Trigger>
                                                             </Style.Triggers>
                                                         </Style>
@@ -1217,7 +1210,7 @@
                                                                    Text="{Binding IndexNumber, StringFormat={}{0}}"
                                                                    FontSize="20"
                                                                    FontWeight="Bold"
-                                                                   Foreground="#B3B3B3"
+                                                                   Foreground="{DynamicResource TextSecondary}"
                                                                    VerticalAlignment="Center"/>
 
                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
@@ -1225,7 +1218,7 @@
                                                                 <TextBlock Text="{Binding Name}"
                                                                            FontSize="14.5"
                                                                            FontWeight="Bold"
-                                                                           Foreground="#FFFFFF"/>
+                                                                           Foreground="{DynamicResource TextPrimary}"/>
                                                                 <TextBlock Text="  ✓"
                                                                            FontSize="13"
                                                                            FontWeight="Bold"
@@ -1234,7 +1227,7 @@
                                                             </StackPanel>
                                                             <TextBlock Text="{Binding Overview}"
                                                                        FontSize="12.5"
-                                                                       Foreground="#B3B3B3"
+                                                                       Foreground="{DynamicResource TextSecondary}"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        MaxHeight="34"
                                                                        Margin="0,3,0,0"/>
@@ -1244,14 +1237,14 @@
                                                                          Maximum="100"
                                                                          Value="{Binding ProgressPercent, Mode=OneWay}"
                                                                          Foreground="{StaticResource Accent}"
-                                                                         Background="#333333"
+                                                                         Background="{DynamicResource ProgressTrack}"
                                                                          Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}"/>
                                                         </StackPanel>
 
                                                         <TextBlock Grid.Column="2"
                                                                    Text="{Binding DurationText}"
                                                                    FontSize="12.5"
-                                                                   Foreground="#B3B3B3"
+                                                                   Foreground="{DynamicResource TextSecondary}"
                                                                    VerticalAlignment="Center"
                                                                    Margin="0,0,16,0"/>
 
@@ -1280,7 +1273,7 @@
                                 <!-- Cast / Crew (People) -->
                                 <StackPanel Margin="0,28,0,0"
                                             Visibility="{Binding People.Count, Converter={StaticResource NullToVis}}">
-                                    <TextBlock Text="Reparto" FontSize="19" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Reparto" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12"/>
                                     <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="Shelf_PreviewMouseWheel">
                                         <ItemsControl ItemsSource="{Binding People}">
                                             <ItemsControl.ItemsPanel>
@@ -1291,17 +1284,17 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Width="108" Margin="0,0,12,0">
-                                                        <Border Width="96" Height="124" CornerRadius="6" ClipToBounds="True" Background="#1C1C1C" Margin="0,0,0,6">
+                                                        <Border Width="96" Height="124" CornerRadius="6" ClipToBounds="True" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,0,6">
                                                             <Grid>
-                                                                <TextBlock Text="👤" FontSize="26" Foreground="#333333" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                <TextBlock Text="👤" FontSize="26" Foreground="{DynamicResource CardPlaceholderFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                                 <Image controls:CachedImage.SourceUrl="{Binding PhotoUrl}"
                                                                        controls:CachedImage.DecodeWidth="180"
                                                                        Stretch="UniformToFill"
                                                                        RenderOptions.BitmapScalingMode="Linear"/>
                                                             </Grid>
                                                         </Border>
-                                                        <TextBlock Text="{Binding Name}" Foreground="#FFFFFF" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
-                                                        <TextBlock Text="{Binding DisplayRole}" Foreground="#8C8C8C" FontSize="10.5" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+                                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextPrimary}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+                                                        <TextBlock Text="{Binding DisplayRole}" Foreground="{DynamicResource TextMuted}" FontSize="10.5" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
                                                     </StackPanel>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -1312,7 +1305,7 @@
                                 <!-- Similar Items Row -->
                                 <StackPanel Margin="0,34,0,0"
                                             Visibility="{Binding DataContext.HasSimilarItems, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="Títulos similares" FontSize="19" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Títulos similares" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12"/>
                                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                                         <ItemsControl ItemsSource="{Binding DataContext.SimilarItems, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       ItemTemplate="{StaticResource PosterCardTemplate}">
@@ -1332,13 +1325,13 @@
                     <ScrollViewer Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Settings}"
                                   Padding="32,24">
                         <StackPanel MaxWidth="620" HorizontalAlignment="Left">
-                            <TextBlock Text="Cuenta y ajustes" FontSize="24" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,20"/>
+                            <TextBlock Text="Cuenta y ajustes" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,20"/>
 
-                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22" Margin="0,0,0,16">
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,0,0,16">
                                 <StackPanel>
-                                    <TextBlock Text="Sesión activa" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
-                                    <TextBlock Text="{Binding UserDisplayName}" FontSize="14" Foreground="#E5E5E5"/>
-                                    <TextBlock Text="{Binding ConnectedServerUrl}" FontSize="12" Foreground="#B3B3B3" Margin="0,2,0,14"/>
+                                    <TextBlock Text="Sesión activa" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding UserDisplayName}" FontSize="14" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="{Binding ConnectedServerUrl}" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,14"/>
                                     <Button Content="Cerrar sesión"
                                             Style="{StaticResource SecondaryButton}"
                                             Padding="16,8"
@@ -1347,10 +1340,27 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22">
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,0,0,16">
                                 <StackPanel>
-                                    <TextBlock Text="Motor de vídeo (mpv integrado)" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
-                                    <TextBlock Text="{Binding MpvStatusText}" FontSize="12" Foreground="#B3B3B3" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                                    <TextBlock Text="Apariencia" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Tema de la interfaz (el reproductor de vídeo siempre permanece oscuro)." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12"/>
+                                    <ComboBox x:Name="ThemeCombo"
+                                              Width="200"
+                                              Height="34"
+                                              HorizontalAlignment="Left"
+                                              SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
+                                              SelectedValuePath="Tag"
+                                              SelectionChanged="ThemeCombo_SelectionChanged">
+                                        <ComboBoxItem Content="Oscuro" Tag="Dark"/>
+                                        <ComboBoxItem Content="Claro" Tag="Light"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22">
+                                <StackPanel>
+                                    <TextBlock Text="Motor de vídeo (mpv integrado)" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding MpvStatusText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,14"/>
                                     <Grid Margin="0,0,0,14">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -1358,19 +1368,19 @@
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Idioma de audio preferido (ej. jpn, spa, eng)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                            <TextBlock Text="Idioma de audio preferido (ej. jpn, spa, eng)" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                                             <TextBox Style="{StaticResource DarkTextBox}"
                                                      Text="{Binding PreferredAudioLangInput, UpdateSourceTrigger=PropertyChanged}"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Idioma de subtítulos preferido (ej. spa, eng, off)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                            <TextBlock Text="Idioma de subtítulos preferido (ej. spa, eng, off)" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                                             <TextBox Style="{StaticResource DarkTextBox}"
                                                      Text="{Binding PreferredSubLangInput, UpdateSourceTrigger=PropertyChanged}"/>
                                         </StackPanel>
                                     </Grid>
                                     <CheckBox Content="Reproducir automáticamente el siguiente episodio"
                                               IsChecked="{Binding AutoPlayNext}"
-                                              Foreground="#FFFFFF"
+                                              Foreground="{DynamicResource TextPrimary}"
                                               Margin="0,0,0,16"/>
                                     <Button Content="Guardar ajustes"
                                             Style="{StaticResource PrimaryButton}"
@@ -1384,10 +1394,10 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,16,0,0">
                                 <StackPanel>
-                                    <TextBlock Text="Caché y diagnóstico" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,6"/>
-                                    <TextBlock Text="{Binding CacheSummaryText}" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,14"/>
+                                    <TextBlock Text="Caché y diagnóstico" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding CacheSummaryText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,14"/>
                                     <StackPanel Orientation="Horizontal">
                                         <Button Content="Vaciar caché de imágenes"
                                                 Style="{StaticResource SecondaryButton}"
@@ -1402,13 +1412,13 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{StaticResource BgCard}" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,16,0,0">
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,6">
-                                        <TextBlock Text="Actualizaciones" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentVersionLabel}" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Actualizaciones" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentVersionLabel}" FontSize="12" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                                     </DockPanel>
-                                    <TextBlock Text="Repositorio de GitHub (formato usuario/repositorio)" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Repositorio de GitHub (formato usuario/repositorio)" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                                     <TextBox Style="{StaticResource DarkTextBox}"
                                              Text="{Binding GitHubRepoInput, UpdateSourceTrigger=PropertyChanged}"
                                              Margin="0,0,0,12"/>
@@ -1425,13 +1435,13 @@
                                                 Command="{Binding InstallUpdateCommand}"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding UpdateStatusText}"
-                                               Foreground="#CBD5E1"
+                                               Foreground="{DynamicResource TextSecondary}"
                                                FontSize="12"
                                                Margin="0,10,0,0"
                                                TextWrapping="Wrap"
                                                Visibility="{Binding UpdateStatusText, Converter={StaticResource NullToVis}}"/>
-                                    <Border Background="#121212"
-                                            BorderBrush="#2A2A2A"
+                                    <Border Background="{DynamicResource SurfaceSubtle}"
+                                            BorderBrush="{DynamicResource Divider}"
                                             BorderThickness="1"
                                             CornerRadius="5"
                                             Padding="12,10"
@@ -1440,7 +1450,7 @@
                                             Visibility="{Binding UpdateReleaseNotes, Converter={StaticResource NullToVis}}">
                                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                                             <TextBlock Text="{Binding UpdateReleaseNotes}"
-                                                       Foreground="#B3B3B3"
+                                                       Foreground="{DynamicResource TextSecondary}"
                                                        FontSize="11.5"
                                                        TextWrapping="Wrap"/>
                                         </ScrollViewer>
@@ -1456,8 +1466,8 @@
             <Border x:Name="BottomPlayerBar"
                     Grid.Row="2"
                     Height="72"
-                    Background="#0E0E0E"
-                    BorderBrush="#222222"
+                    Background="{DynamicResource ChromeBg}"
+                    BorderBrush="{DynamicResource Divider}"
                     BorderThickness="0,1,0,0"
                     Visibility="{Binding IsMiniPlayerActive, Converter={StaticResource BoolToVis}}">
                 <Border.RenderTransform>
@@ -1478,7 +1488,7 @@
                           MouseLeftButtonDown="DockSeekBar_MouseLeftButtonDown"
                           MouseMove="DockSeekBar_MouseMove"
                           MouseLeftButtonUp="DockSeekBar_MouseLeftButtonUp">
-                        <Border x:Name="DockSeekBarTrack" Height="3" Background="#33FFFFFF" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        <Border x:Name="DockSeekBarTrack" Height="3" Background="{DynamicResource SliderTrack}" VerticalAlignment="Center" IsHitTestVisible="False"/>
                         <Border x:Name="DockSeekBarFill"
                                 Height="3"
                                 Width="0"
@@ -1504,15 +1514,15 @@
                                 ToolTip="Expandir reproductor"
                                 Click="DockExpand_Click">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Width="42" Height="56" CornerRadius="3" ClipToBounds="True" Background="#1D1D1D" Margin="0,0,12,0">
+                                <Border Width="42" Height="56" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,0">
                                     <Image controls:CachedImage.SourceUrl="{Binding MiniPosterUrl}"
                                            controls:CachedImage.DecodeWidth="96"
                                            Stretch="UniformToFill"/>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center" MaxWidth="250">
-                                    <TextBlock Text="{Binding MiniTitle}" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding MiniSubtitle}" Foreground="#B3B3B3" FontSize="11" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding MiniTimeText}" Foreground="#808080" FontSize="10.5" Margin="0,1,0,0"/>
+                                    <TextBlock Text="{Binding MiniTitle}" Foreground="{DynamicResource TextPrimary}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding MiniSubtitle}" Foreground="{DynamicResource TextSecondary}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding MiniTimeText}" Foreground="{DynamicResource TextMuted}" FontSize="10.5" Margin="0,1,0,0"/>
                                 </StackPanel>
                             </StackPanel>
                         </Button>
@@ -1596,8 +1606,8 @@
                     Grid.Row="0"
                     Grid.RowSpan="3"
                     Visibility="Collapsed"
-                    Background="#EE141414"
-                    BorderBrush="#66FFFFFF"
+                    Background="{DynamicResource ToastBg}"
+                    BorderBrush="{DynamicResource Divider}"
                     BorderThickness="1"
                     CornerRadius="5"
                     Padding="7,3"
@@ -1610,11 +1620,11 @@
                     <TranslateTransform x:Name="DockSeekHoverTipTransform" X="0"/>
                 </Border.RenderTransform>
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.6" Color="#000000"/>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.35" Color="#000000"/>
                 </Border.Effect>
                 <TextBlock x:Name="DockSeekHoverTipText"
                            Text="00:00"
-                           Foreground="#FFFFFF"
+                           Foreground="{DynamicResource TextPrimary}"
                            FontSize="11.5"
                            FontWeight="SemiBold"/>
             </Border>

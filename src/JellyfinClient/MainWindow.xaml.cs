@@ -187,7 +187,7 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        EnableDarkTitleBar();
+        ThemeService.ApplyTheme(_vm.Session.Theme, this);
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
         {
@@ -1442,26 +1442,14 @@ public partial class MainWindow : Window
         GlobalSearchBox.Focus();
     }
 
-    private void EnableDarkTitleBar()
+    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        try
+        if (_vm is null) return;
+        if (sender is ComboBox { SelectedItem: ComboBoxItem { Tag: string theme } })
         {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-            var useDark = 1;
-            _ = DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int));
-            // Also tint Windows 11 caption bar to match #0B0B0B (COLORREF 0x000B0B0B)
-            var captionColor = 0x000B0B0B;
-            _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
-        }
-        catch
-        {
-            // Ignore on older Windows versions.
+            _vm.SelectedTheme = theme;
         }
     }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);

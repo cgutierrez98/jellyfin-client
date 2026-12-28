@@ -38,6 +38,9 @@ public sealed partial class MainViewModel : ObservableObject
         GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
             ? UpdateService.DefaultGitHubRepo
             : Session.GitHubRepo;
+        SelectedTheme = string.Equals(Session.Theme, ThemeService.LightTheme, StringComparison.OrdinalIgnoreCase)
+            ? ThemeService.LightTheme
+            : ThemeService.DarkTheme;
         CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
         RefreshMpvStatus();
 
@@ -141,6 +144,22 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _cacheSummaryText = string.Empty;
     [ObservableProperty] private string _currentVersionLabel = "v1.0.0";
     [ObservableProperty] private string _gitHubRepoInput = string.Empty;
+    [ObservableProperty] private string _selectedTheme = ThemeService.DarkTheme;
+
+    partial void OnSelectedThemeChanged(string value)
+    {
+        var normalized = string.Equals(value, ThemeService.LightTheme, StringComparison.OrdinalIgnoreCase)
+            ? ThemeService.LightTheme
+            : ThemeService.DarkTheme;
+
+        if (!string.Equals(Session.Theme, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            Session.Theme = normalized;
+            _sessionStore.Save(Session);
+        }
+
+        ThemeService.ApplyTheme(normalized, System.Windows.Application.Current?.MainWindow);
+    }
     [ObservableProperty] private string _updateStatusText = string.Empty;
     [ObservableProperty] private string _updateReleaseNotes = string.Empty;
     [ObservableProperty] private bool _isUpdateAvailable;
@@ -1132,6 +1151,9 @@ public sealed partial class MainViewModel : ObservableObject
         GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
             ? UpdateService.DefaultGitHubRepo
             : Session.GitHubRepo;
+        SelectedTheme = string.Equals(Session.Theme, ThemeService.LightTheme, StringComparison.OrdinalIgnoreCase)
+            ? ThemeService.LightTheme
+            : ThemeService.DarkTheme;
         NavigateTo("Settings");
     }
 
