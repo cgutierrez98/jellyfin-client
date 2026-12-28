@@ -1626,6 +1626,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            SidebarToggleRotate.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty,
+                new DoubleAnimation(0, 90, TimeSpan.FromMilliseconds(140))
+                {
+                    AutoReverse = true,
+                    EasingFunction = SharedCubicOut,
+                    FillBehavior = FillBehavior.Stop
+                });
+        }
+
         var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         const double durationSec = 0.22;
         var lastRounded = Math.Round(startWidth);

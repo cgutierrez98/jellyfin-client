@@ -9,10 +9,14 @@ namespace JellyfinClient.Services;
 
 /// <summary>
 /// Integrates with Windows 10/11 System Media Transport Controls (SMTC)
-/// so the OS volume/media flyout displays artwork, title, subtitle, and transport buttons.
+/// using combase RoGetActivationFactory + raw vtable call (compatible with .NET 10 built-in WinRT removal).
 /// </summary>
 public sealed class SmtcService : IDisposable
 {
+    private const string SmtcClassName = "Windows.Media.SystemMediaTransportControls";
+    private static readonly Guid InteropIid = new("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a");
+    private static readonly Guid SmtcIid = new("99fa3ff4-1742-42a6-902e-087d41f965ec");
+
     private SystemMediaTransportControls? _smtc;
     private bool _disposed;
 
@@ -25,18 +29,31 @@ public sealed class SmtcService : IDisposable
     public void Initialize(Window window)
     {
         if (_disposed || _smtc is not null) return;
+        IntPtr hString = IntPtr.Zero;
+        IntPtr factoryPtr = IntPtr.Zero;
+        IntPtr smtcPtr = IntPtr.Zero;
         try
         {
             var hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd == IntPtr.Zero) return;
 
-            var interop = SystemMediaTransportControls.As<ISystemMediaTransportControlsInterop>();
-            var iid = typeof(SystemMediaTransportControls).GUID;
-            var ptr = interop.GetForWindow(hwnd, ref iid);
-            if (ptr == IntPtr.Zero) return;
+            var hr = WindowsCreateString(SmtcClassName, SmtcClassName.Length, out hString);
+            if (hr != 0 || hString == IntPtr.Zero) return;
 
-            _smtc = MarshalInspectable<SystemMediaTransportControls>.FromAbi(ptr);
-            Marshal.Release(ptr);
+            var interopIid = InteropIid;
+            hr = RoGetActivationFactory(hString, ref interopIid, out factoryPtr);
+            if (hr != 0 || factoryPtr == IntPtr.Zero) return;
+
+            // Vtable slot 6 on ISystemMediaTransportControlsInterop is GetForWindow
+            var vtable = Marshal.ReadIntPtr(factoryPtr);
+            var getForWindowPtr = Marshal.ReadIntPtr(vtable, 6 * IntPtr.Size);
+            var getForWindow = Marshal.GetDelegateForFunctionPointer<GetForWindowDelegate>(getForWindowPtr);
+
+            var smtcIid = SmtcIid;
+            hr = getForWindow(factoryPtr, hwnd, ref smtcIid, out smtcPtr);
+            if (hr != 0 || smtcPtr == IntPtr.Zero) return;
+
+            _smtc = MarshalInspectable<SystemMediaTransportControls>.FromAbi(smtcPtr);
 
             _smtc.IsEnabled = true;
             _smtc.IsPlayEnabled = true;
@@ -50,6 +67,12 @@ public sealed class SmtcService : IDisposable
         catch (Exception ex)
         {
             AppLogger.Warn($"No se pudo inicializar SMTC: {ex.Message}");
+        }
+        finally
+        {
+            if (smtcPtr != IntPtr.Zero) Marshal.Release(smtcPtr);
+            if (factoryPtr != IntPtr.Zero) Marshal.Release(factoryPtr);
+            if (hString != IntPtr.Zero) _ = WindowsDeleteString(hString);
         }
     }
 
@@ -134,11 +157,15 @@ public sealed class SmtcService : IDisposable
         }
     }
 
-    [ComImport]
-    [Guid("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIInspectable)]
-    private interface ISystemMediaTransportControlsInterop
-    {
-        IntPtr GetForWindow(IntPtr appWindow, ref Guid riid);
-    }
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetForWindowDelegate(IntPtr self, IntPtr appWindow, ref Guid riid, out IntPtr mediaTransportControl);
+
+    [DllImport("combase.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int WindowsCreateString(string sourceString, int length, out IntPtr hstring);
+
+    [DllImport("combase.dll", ExactSpelling = true)]
+    private static extern int WindowsDeleteString(IntPtr hstring);
+
+    [DllImport("combase.dll", ExactSpelling = true)]
+    private static extern int RoGetActivationFactory(IntPtr activatableClassId, ref Guid iid, out IntPtr factory);
 }
