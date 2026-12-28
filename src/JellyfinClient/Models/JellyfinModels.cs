@@ -83,6 +83,7 @@ public sealed class BaseItemDto
     public UserItemDataDto? UserData { get; set; }
     public List<MediaSourceDto> MediaSources { get; set; } = new();
     public List<MediaStreamDto> MediaStreams { get; set; } = new();
+    public List<PersonDto> People { get; set; } = new();
     public Dictionary<string, Dictionary<string, TrickplayInfoDto>>? Trickplay { get; set; }
 
     [JsonIgnore]
@@ -398,6 +399,21 @@ public sealed class MediaSegmentDto
 
     [JsonIgnore]
     public double EndSeconds => TimeSpan.FromTicks(EndTicks).TotalSeconds;
+}
+
+public sealed class PersonDto
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? Role { get; set; }
+    public string? Type { get; set; }
+    public string? PrimaryImageTag { get; set; }
+
+    [JsonIgnore]
+    public string? PhotoUrl { get; set; }
+
+    [JsonIgnore]
+    public string DisplayRole => !string.IsNullOrWhiteSpace(Role) ? Role : (Type ?? string.Empty);
 }
 
 public sealed class TrickplayInfoDto

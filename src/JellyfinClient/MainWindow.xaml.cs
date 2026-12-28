@@ -1280,6 +1280,26 @@ public partial class MainWindow : Window
             menu.Items.Add(mi);
         }
 
+        menu.Items.Add(new Separator());
+        var eqHeader = new MenuItem { Header = "Imagen (Brillo / Contraste)", IsEnabled = false };
+        menu.Items.Add(eqHeader);
+        foreach (var (label, prop, val) in new[]
+        {
+            ("Brillo +10", "brightness", 10),
+            ("Brillo normal", "brightness", 0),
+            ("Contraste +10", "contrast", 10),
+            ("Contraste normal", "contrast", 0),
+            ("Saturación +15", "saturation", 15),
+            ("Saturación normal", "saturation", 0)
+        })
+        {
+            var p = prop;
+            var v = val;
+            var mi = new MenuItem { Header = label };
+            mi.Click += async (_, _) => await _mpv.SetVideoEqAsync(p, v);
+            menu.Items.Add(mi);
+        }
+
         menu.PlacementTarget = sender as UIElement;
         menu.IsOpen = true;
     }
@@ -1505,8 +1525,104 @@ public partial class MainWindow : Window
         }
     }
 
+    private static readonly HashSet<string> SupportedVideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mkv", ".mp4", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".m2ts"
+    };
+
+    private void MainWindow_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] files &&
+            files.Length > 0 &&
+            SupportedVideoExtensions.Contains(System.IO.Path.GetExtension(files[0])))
+        {
+            e.Effects = DragDropEffects.Copy;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
+        e.Handled = true;
+    }
+
+    private async void MainWindow_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0)
+        {
+            return;
+        }
+
+        var path = files[0];
+        if (!System.IO.File.Exists(path) || !SupportedVideoExtensions.Contains(System.IO.Path.GetExtension(path)))
+        {
+            return;
+        }
+
+        await PlayLocalFileAsync(path);
+    }
+
+    private async Task PlayLocalFileAsync(string filePath)
+    {
+        var name = System.IO.Path.GetFileNameWithoutExtension(filePath);
+        _pageBeforePlayer = _vm.CurrentPage;
+        _playingItem = null;
+        _playingMediaSourceId = null;
+        _currentPosition = 0;
+        _currentDuration = 0;
+        _pendingResumeSeconds = 0;
+        _eofHandled = false;
+        _upNextCancelled = true;
+        _upNextTimer.Stop();
+        _nextEpisode = null;
+        _previousEpisode = null;
+        _mediaSegments = new List<MediaSegmentDto>();
+        _activeSegment = null;
+        NativePower.PreventSleep();
+
+        _vm.IsPlayerActive = true;
+        _vm.MiniTitle = name;
+        _vm.MiniSubtitle = "Archivo local";
+        _vm.MiniPosterUrl = null;
+        _vm.HasNextEpisode = false;
+        _vm.HasPreviousEpisode = false;
+        _vm.MiniPlayPauseGlyph = "❚❚";
+        ApplyFullPlayerLayout();
+        TopNavBar.Visibility = Visibility.Collapsed;
+        SidebarBorder.Visibility = Visibility.Collapsed;
+
+        EnsureOverlay();
+        _overlay!.SetMiniMode(false);
+        _overlay.HideUpNext();
+        _overlay.HidePopups();
+        _overlay.SetTrickplayProvider(null);
+        _overlay.SetMediaInfo(name, "Archivo local", false, false);
+        _overlay.Show();
+        SyncOverlayBounds();
+
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+        if (!_mpv.IsRunning)
+        {
+            var started = await _mpv.StartAsync(MpvSurface.NativeHandle, _vm.Session.CustomMpvPath, _volume);
+            if (!started) return;
+        }
+
+        await _mpv.LoadUrlAsync(filePath, 0, name);
+    }
+
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // Refresh current view (F5 or Ctrl+R)
+        if (e.Key == Key.F5 || (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control))
+        {
+            if (_vm.IsAuthenticated && (!_vm.IsPlayerActive || _isMiniPlayer))
+            {
+                _ = _vm.RefreshCurrentPageCommand.ExecuteAsync(null);
+                e.Handled = true;
+                return;
+            }
+        }
+
         // Global search shortcut (Ctrl+K or Ctrl+F)
         if ((e.Key == Key.K || e.Key == Key.F) && Keyboard.Modifiers == ModifierKeys.Control)
         {

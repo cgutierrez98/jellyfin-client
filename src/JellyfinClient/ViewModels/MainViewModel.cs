@@ -333,6 +333,33 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public async Task RefreshCurrentPageAsync()
+    {
+        if (!IsAuthenticated) return;
+        switch (CurrentPage)
+        {
+            case "Home":
+                await LoadHomeAsync();
+                break;
+            case "Favorites":
+                await LoadFavoritesAsync();
+                break;
+            case "Collections":
+                await LoadCollectionsAsync();
+                break;
+            case "Library":
+                await ReloadLibraryItemsAsync();
+                break;
+            case "Search":
+                await RefreshSearchAsync();
+                break;
+            case "Detail" when DetailItem is not null:
+                await OpenItemAsync(DetailItem);
+                break;
+        }
+    }
+
+    [RelayCommand]
     public async Task LoadHomeAsync()
     {
         if (!IsAuthenticated) return;

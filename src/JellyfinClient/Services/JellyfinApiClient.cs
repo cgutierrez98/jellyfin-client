@@ -288,7 +288,7 @@ public sealed class JellyfinApiClient : IDisposable
     public async Task<BaseItemDto> GetItemAsync(string itemId, CancellationToken ct = default)
     {
         EnsureAuthenticated();
-        var url = $"{_serverUrl}/Users/{_userId}/Items/{Uri.EscapeDataString(itemId)}?Fields=Overview,Genres,MediaSources,MediaStreams,PrimaryImageAspectRatio,Trickplay";
+        var url = $"{_serverUrl}/Users/{_userId}/Items/{Uri.EscapeDataString(itemId)}?Fields=Overview,Genres,People,MediaSources,MediaStreams,PrimaryImageAspectRatio,Trickplay";
         var item = await GetJsonSafeAsync<BaseItemDto>(url, ct)
                    ?? throw new InvalidOperationException("No se pudo obtener la información del elemento.");
         PopulateImageUrls(item);
@@ -520,6 +520,14 @@ public sealed class JellyfinApiClient : IDisposable
         else if (item.IsEpisode && !string.IsNullOrWhiteSpace(item.SeriesId))
         {
             item.BackdropUrl = GetImageUrl(item.SeriesId, "Backdrop", 1600);
+        }
+
+        foreach (var person in item.People)
+        {
+            if (!string.IsNullOrWhiteSpace(person.Id) && !string.IsNullOrWhiteSpace(person.PrimaryImageTag))
+            {
+                person.PhotoUrl = GetImageUrl(person.Id, "Primary", 180, person.PrimaryImageTag);
+            }
         }
     }
 

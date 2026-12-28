@@ -10,6 +10,9 @@
         MinHeight="620"
         Background="{StaticResource BgDeep}"
         WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        DragOver="MainWindow_DragOver"
+        Drop="MainWindow_Drop"
         Loaded="MainWindow_Loaded"
         Closing="MainWindow_Closing"
         LocationChanged="MainWindow_BoundsChanged"
@@ -55,6 +58,19 @@
                                controls:CachedImage.DecodeWidth="340"
                                Stretch="UniformToFill"
                                RenderOptions.BitmapScalingMode="Linear"/>
+                        <!-- Watched badge (top-left) -->
+                        <Border HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Width="24" Height="24"
+                                Margin="6,6,0,0"
+                                CornerRadius="12"
+                                Background="#CC141414"
+                                BorderBrush="#AA46D369"
+                                BorderThickness="1.2"
+                                IsHitTestVisible="False"
+                                Visibility="{Binding IsPlayed, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="✓" Foreground="#46D369" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
                         <!-- Quick-play hover overlay -->
                         <Button HorizontalAlignment="Right"
                                 VerticalAlignment="Bottom"
@@ -198,6 +214,19 @@
                                 </Style>
                             </Button.Style>
                         </Button>
+                        <!-- Watched badge (top-left) -->
+                        <Border HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Width="24" Height="24"
+                                Margin="6,6,0,0"
+                                CornerRadius="12"
+                                Background="#CC141414"
+                                BorderBrush="#AA46D369"
+                                BorderThickness="1.2"
+                                IsHitTestVisible="False"
+                                Visibility="{Binding IsPlayed, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="✓" Foreground="#46D369" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
                         <!-- Quick-play hover overlay -->
                         <Button HorizontalAlignment="Right"
                                 VerticalAlignment="Bottom"
@@ -263,12 +292,18 @@
             <Setter Property="Padding" Value="14,9"/>
             <Setter Property="Margin" Value="8,1"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="3,0,0,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -534,7 +569,8 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsHomeActive}" Value="True">
-                                                <Setter Property="Background" Value="#222222"/>
+                                                <Setter Property="Background" Value="#202020"/>
+                                                <Setter Property="BorderBrush" Value="#E50914"/>
                                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
@@ -548,7 +584,8 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsFavoritesActive}" Value="True">
-                                                <Setter Property="Background" Value="#222222"/>
+                                                <Setter Property="Background" Value="#202020"/>
+                                                <Setter Property="BorderBrush" Value="#E50914"/>
                                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
@@ -562,7 +599,8 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsCollectionsActive}" Value="True">
-                                                <Setter Property="Background" Value="#222222"/>
+                                                <Setter Property="Background" Value="#202020"/>
+                                                <Setter Property="BorderBrush" Value="#E50914"/>
                                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                                                 <Setter Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
@@ -595,7 +633,8 @@
                                                                     <Binding Path="DataContext.SelectedLibraryId" RelativeSource="{RelativeSource AncestorType=Window}"/>
                                                                 </MultiBinding>
                                                             </DataTrigger.Binding>
-                                                            <Setter Property="Background" Value="#222222"/>
+                                                            <Setter Property="Background" Value="#202020"/>
+                                                            <Setter Property="BorderBrush" Value="#E50914"/>
                                                             <Setter Property="Foreground" Value="#FFFFFF"/>
                                                             <Setter Property="FontWeight" Value="Bold"/>
                                                         </DataTrigger>
@@ -641,6 +680,9 @@
                         <Border.RenderTransform>
                             <TranslateTransform x:Name="GlobalToastTransform" Y="0"/>
                         </Border.RenderTransform>
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.55" Color="#000000"/>
+                        </Border.Effect>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="GlobalToastText"
                                        Text="{Binding StatusMessage}"
@@ -1001,17 +1043,41 @@
                                                    TextWrapping="Wrap"
                                                    Margin="0,0,0,12"/>
 
-                                        <TextBlock Text="{Binding GenresText}"
-                                                   Foreground="#B3B3B3"
-                                                   FontSize="12.5"
-                                                   Margin="0,0,0,4"
-                                                   Visibility="{Binding GenresText, Converter={StaticResource NullToVis}}"/>
-                                        <TextBlock Text="{Binding TechInfoText}"
-                                                   Foreground="#808080"
-                                                   FontSize="11.5"
-                                                   FontWeight="SemiBold"
-                                                   Margin="0,0,0,16"
-                                                   Visibility="{Binding TechInfoText, Converter={StaticResource NullToVis}}"/>
+                                        <!-- Genre chips -->
+                                        <ItemsControl ItemsSource="{Binding Genres}"
+                                                      Margin="0,0,0,8"
+                                                      Visibility="{Binding GenresText, Converter={StaticResource NullToVis}}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="#222222"
+                                                            BorderBrush="#383838"
+                                                            BorderThickness="1"
+                                                            CornerRadius="12"
+                                                            Padding="10,3"
+                                                            Margin="0,0,6,4">
+                                                        <TextBlock Text="{Binding}" Foreground="#E5E5E5" FontSize="11.5" FontWeight="Medium"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Border Background="#181818"
+                                                BorderBrush="#2E2E2E"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="9,3"
+                                                HorizontalAlignment="Left"
+                                                Margin="0,0,0,16"
+                                                Visibility="{Binding TechInfoText, Converter={StaticResource NullToVis}}">
+                                            <TextBlock Text="{Binding TechInfoText}"
+                                                       Foreground="#9E9E9E"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"/>
+                                        </Border>
 
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14"
                                                     Visibility="{Binding HasMultipleMediaSources, Converter={StaticResource BoolToVis}}">
@@ -1122,12 +1188,23 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Background="{StaticResource BgCard}"
+                                                <Border CornerRadius="6"
                                                         BorderBrush="#262626"
-                                                        BorderThickness="0,0,0,1"
+                                                        BorderThickness="1"
                                                         Padding="16,14"
-                                                        Margin="0,0,0,3"
+                                                        Margin="0,0,0,6"
                                                         Opacity="{Binding EpisodeRowOpacity}">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="{StaticResource BgCard}"/>
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter Property="Background" Value="#242424"/>
+                                                                    <Setter Property="BorderBrush" Value="#3D3D3D"/>
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="46"/>
@@ -1198,6 +1275,38 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Cast / Crew (People) -->
+                                <StackPanel Margin="0,28,0,0"
+                                            Visibility="{Binding People.Count, Converter={StaticResource NullToVis}}">
+                                    <TextBlock Text="Reparto" FontSize="19" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,0,0,12"/>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="Shelf_PreviewMouseWheel">
+                                        <ItemsControl ItemsSource="{Binding People}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Width="108" Margin="0,0,12,0">
+                                                        <Border Width="96" Height="124" CornerRadius="6" ClipToBounds="True" Background="#1C1C1C" Margin="0,0,0,6">
+                                                            <Grid>
+                                                                <TextBlock Text="👤" FontSize="26" Foreground="#333333" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                <Image controls:CachedImage.SourceUrl="{Binding PhotoUrl}"
+                                                                       controls:CachedImage.DecodeWidth="180"
+                                                                       Stretch="UniformToFill"
+                                                                       RenderOptions.BitmapScalingMode="Linear"/>
+                                                            </Grid>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Name}" Foreground="#FFFFFF" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+                                                        <TextBlock Text="{Binding DisplayRole}" Foreground="#8C8C8C" FontSize="10.5" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
                                 </StackPanel>
 
                                 <!-- Similar Items Row -->
@@ -1511,6 +1620,9 @@
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="DockSeekHoverTipTransform" X="0"/>
                 </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.6" Color="#000000"/>
+                </Border.Effect>
                 <TextBlock x:Name="DockSeekHoverTipText"
                            Text="00:00"
                            Foreground="#FFFFFF"

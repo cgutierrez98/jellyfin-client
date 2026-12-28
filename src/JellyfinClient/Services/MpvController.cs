@@ -269,6 +269,7 @@ public sealed class MpvController : IAsyncDisposable
     public Task SetSpeedAsync(double speed) => SendCommandAsync("set_property", "speed", Math.Clamp(speed, 0.25, 4.0));
     public Task SetSubtitleDelayAsync(double seconds) => SendCommandAsync("set_property", "sub-delay", seconds);
     public Task SetSubtitleScaleAsync(double scale) => SendCommandAsync("set_property", "sub-scale", Math.Clamp(scale, 0.5, 2.5));
+    public Task SetVideoEqAsync(string property, int value) => SendCommandAsync("set_property", property, Math.Clamp(value, -100, 100));
 
     private Task ObservePropertyAsync(int id, string propertyName) =>
         SendCommandAsync("observe_property", id, propertyName);
