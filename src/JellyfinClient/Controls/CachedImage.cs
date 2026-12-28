@@ -9,8 +9,8 @@ namespace JellyfinClient.Controls;
 
 public static class CachedImage
 {
-    private const int MaxMemoryCacheEntries = 350;
-    private const int EvictBatchSize = 70;
+    private const int MaxMemoryCacheEntries = 450;
+    private const int EvictBatchSize = 90;
     private static readonly ConcurrentDictionary<string, BitmapImage> MemoryCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentQueue<string> InsertionOrder = new();
     private static readonly System.Windows.Media.Animation.DoubleAnimation SharedFadeIn = CreateSharedFadeIn();
@@ -70,10 +70,6 @@ public static class CachedImage
                     MemoryCache.TryRemove(oldestKey, out _);
                 }
             }
-        }
-        else
-        {
-            MemoryCache[key] = bitmap;
         }
     }
 

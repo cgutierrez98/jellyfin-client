@@ -10,12 +10,19 @@ public static class ImageCacheService
 {
     private const long DefaultMaxCacheBytes = 250L * 1024 * 1024; // 250 MB
     private static int _writesSincePrune;
+    private static volatile bool _cacheDirReady;
 
-    private static readonly HttpClient Http = new()
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        MaxConnectionsPerServer = 12,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    })
     {
         Timeout = TimeSpan.FromSeconds(15)
     };
 
+    private static readonly ConcurrentDictionary<string, string> PathCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Task<string?>> InFlight = new(StringComparer.Ordinal);
     private static readonly SemaphoreSlim DownloadGate = new(8, 8);
 
@@ -34,8 +41,14 @@ public static class ImageCacheService
                 return (0, 0);
             }
 
-            var files = new DirectoryInfo(CacheDirectory).EnumerateFiles("*.img").ToList();
-            return (files.Count, files.Sum(f => f.Length));
+            var count = 0;
+            long total = 0;
+            foreach (var file in new DirectoryInfo(CacheDirectory).EnumerateFiles("*.img"))
+            {
+                count++;
+                total += file.Length;
+            }
+            return (count, total);
         }
         catch
         {
@@ -63,6 +76,8 @@ public static class ImageCacheService
             {
                 try { File.Delete(file); } catch { /* Ignore locked files. */ }
             }
+            PathCache.Clear();
+            _cacheDirReady = false;
         }
         catch
         {
@@ -72,10 +87,20 @@ public static class ImageCacheService
 
     public static string GetCacheFilePath(string url, string? cacheDirectory = null)
     {
+        if (cacheDirectory is null && PathCache.TryGetValue(url, out var cachedPath))
+        {
+            return cachedPath;
+        }
+
         var dir = cacheDirectory ?? CacheDirectory;
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(url));
         var name = Convert.ToHexString(hash).ToLowerInvariant() + ".img";
-        return Path.Combine(dir, name);
+        var fullPath = Path.Combine(dir, name);
+        if (cacheDirectory is null && PathCache.Count < 4000)
+        {
+            PathCache.TryAdd(url, fullPath);
+        }
+        return fullPath;
     }
 
     public static Task<string?> GetOrDownloadAsync(string? url)
@@ -85,13 +110,16 @@ public static class ImageCacheService
             return Task.FromResult<string?>(null);
         }
 
-        if (File.Exists(url))
+        // Skip Windows filesystem probe for remote HTTP(S) URLs
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            return Task.FromResult<string?>(url);
+            return Task.FromResult<string?>(File.Exists(url) ? url : null);
         }
 
         var path = GetCacheFilePath(url);
-        if (File.Exists(path) && new FileInfo(path).Length > 0)
+        var info = new FileInfo(path);
+        if (info.Exists && info.Length > 0)
         {
             return Task.FromResult<string?>(path);
         }
@@ -104,27 +132,43 @@ public static class ImageCacheService
         await DownloadGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (File.Exists(targetPath) && new FileInfo(targetPath).Length > 0)
+            var info = new FileInfo(targetPath);
+            if (info.Exists && info.Length > 0)
             {
                 return targetPath;
             }
 
-            Directory.CreateDirectory(CacheDirectory);
-            var bytes = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
-            if (bytes.Length == 0)
+            if (!_cacheDirReady)
+            {
+                Directory.CreateDirectory(CacheDirectory);
+                _cacheDirReady = true;
+            }
+            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
             {
                 return null;
             }
 
             var tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            await File.WriteAllBytesAsync(tempPath, bytes).ConfigureAwait(false);
+            long written;
+            await using (var src = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                await src.CopyToAsync(dst).ConfigureAwait(false);
+                written = dst.Length;
+            }
+            if (written == 0)
+            {
+                try { File.Delete(tempPath); } catch { }
+                return null;
+            }
             File.Move(tempPath, targetPath, overwrite: true);
 
-            // Periodically prune oldest files if disk cache exceeds 250 MB
+            // Periodically prune oldest files off-gate if disk cache exceeds 250 MB
             if (Interlocked.Increment(ref _writesSincePrune) >= 25)
             {
                 Interlocked.Exchange(ref _writesSincePrune, 0);
-                PruneCache(DefaultMaxCacheBytes);
+                _ = Task.Run(() => PruneCache(DefaultMaxCacheBytes));
             }
 
             return targetPath;

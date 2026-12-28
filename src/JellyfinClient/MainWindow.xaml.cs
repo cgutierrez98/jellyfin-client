@@ -71,6 +71,8 @@ public partial class MainWindow : Window
     private double _currentDuration;
     private double _pendingResumeSeconds;
     private long _lastPositionUiTick;
+    private int _lastFormattedSec = -1;
+    private int _lastFormattedDur = -1;
     private bool _isPaused;
     private bool _isMuted;
     private bool _isMiniPlayer;
@@ -780,13 +782,28 @@ public partial class MainWindow : Window
         else
         {
             _overlay?.UpdatePosition(_currentPosition, _currentDuration);
-            _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+            var sec = (int)_currentPosition;
+            var dur = (int)_currentDuration;
+            if (sec != _lastFormattedSec || dur != _lastFormattedDur)
+            {
+                _lastFormattedSec = sec;
+                _lastFormattedDur = dur;
+                _vm.MiniTimeText = $"{FormatShortTime(_currentPosition)} / {FormatShortTime(_currentDuration)}";
+            }
             UpdateDockSeekBarVisual();
         }
 
-        // Check Intro / Outro skip segments
-        var matchingSegment = _mediaSegments.FirstOrDefault(s =>
-            _currentPosition >= s.StartSeconds && _currentPosition < s.EndSeconds - 1.5);
+        // Check Intro / Outro skip segments without LINQ closure allocations
+        MediaSegmentDto? matchingSegment = null;
+        for (var i = 0; i < _mediaSegments.Count; i++)
+        {
+            var seg = _mediaSegments[i];
+            if (_currentPosition >= seg.StartSeconds && _currentPosition < seg.EndSeconds - 1.5)
+            {
+                matchingSegment = seg;
+                break;
+            }
+        }
         if (matchingSegment is not null && matchingSegment.Id != _activeSegment?.Id)
         {
             _activeSegment = matchingSegment;
@@ -806,7 +823,7 @@ public partial class MainWindow : Window
         }
 
         // Show "Up Next" card during last 12 seconds if enabled and available
-        var upcoming = _vm.PlaybackQueue.FirstOrDefault() ?? _nextEpisode;
+        var upcoming = _vm.PlaybackQueue.Count > 0 ? _vm.PlaybackQueue[0] : _nextEpisode;
         if (_vm.AutoPlayNext &&
             upcoming is not null &&
             !_upNextCancelled &&
@@ -1122,6 +1139,8 @@ public partial class MainWindow : Window
         var info = entry.Value;
         var thumbsPerTile = info.TileWidth * info.TileHeight;
         var itemId = item.Id;
+        var tileCache = new Dictionary<int, System.Windows.Media.Imaging.BitmapImage>();
+        var tileOrder = new Queue<int>();
 
         return async seconds =>
         {
@@ -1136,39 +1155,72 @@ public partial class MainWindow : Window
             var col = offsetInTile % info.TileWidth;
             var row = offsetInTile / info.TileWidth;
 
-            var url = _api.GetTrickplayTileUrl(itemId, width, tileIndex, mediaSourceId);
-            var localPath = await ImageCacheService.GetOrDownloadAsync(url);
-            if (localPath is null || !System.IO.File.Exists(localPath))
+            System.Windows.Media.Imaging.BitmapImage? cachedTile;
+            lock (tileCache)
             {
-                return null;
+                tileCache.TryGetValue(tileIndex, out cachedTile);
             }
 
-            return await Task.Run<System.Windows.Media.ImageSource?>(() =>
+            if (cachedTile is null)
             {
-                try
-                {
-                    var bmp = new System.Windows.Media.Imaging.BitmapImage();
-                    bmp.BeginInit();
-                    bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                    bmp.UriSource = new Uri(localPath, UriKind.Absolute);
-                    bmp.EndInit();
-                    bmp.Freeze();
-
-                    var rect = new Int32Rect(col * info.Width, row * info.Height, info.Width, info.Height);
-                    if (rect.X + rect.Width > bmp.PixelWidth || rect.Y + rect.Height > bmp.PixelHeight)
-                    {
-                        return null;
-                    }
-
-                    var cropped = new System.Windows.Media.Imaging.CroppedBitmap(bmp, rect);
-                    cropped.Freeze();
-                    return cropped;
-                }
-                catch
+                var url = _api.GetTrickplayTileUrl(itemId, width, tileIndex, mediaSourceId);
+                var localPath = await ImageCacheService.GetOrDownloadAsync(url);
+                if (localPath is null || !System.IO.File.Exists(localPath))
                 {
                     return null;
                 }
-            });
+
+                cachedTile = await Task.Run(() =>
+                {
+                    try
+                    {
+                        var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                        bmp.BeginInit();
+                        bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                        bmp.UriSource = new Uri(localPath, UriKind.Absolute);
+                        bmp.EndInit();
+                        bmp.Freeze();
+                        return bmp;
+                    }
+                    catch
+                    {
+                        return null;
+                    }
+                });
+
+                if (cachedTile is null) return null;
+
+                lock (tileCache)
+                {
+                    if (!tileCache.ContainsKey(tileIndex))
+                    {
+                        if (tileCache.Count >= 6)
+                        {
+                            var oldest = tileOrder.Dequeue();
+                            tileCache.Remove(oldest);
+                        }
+                        tileCache[tileIndex] = cachedTile;
+                        tileOrder.Enqueue(tileIndex);
+                    }
+                }
+            }
+
+            try
+            {
+                var rect = new Int32Rect(col * info.Width, row * info.Height, info.Width, info.Height);
+                if (rect.X + rect.Width > cachedTile.PixelWidth || rect.Y + rect.Height > cachedTile.PixelHeight)
+                {
+                    return null;
+                }
+
+                var cropped = new System.Windows.Media.Imaging.CroppedBitmap(cachedTile, rect);
+                cropped.Freeze();
+                return cropped;
+            }
+            catch
+            {
+                return null;
+            }
         };
     }
 

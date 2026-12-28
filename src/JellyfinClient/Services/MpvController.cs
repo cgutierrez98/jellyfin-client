@@ -370,6 +370,11 @@ public sealed class MpvController : IAsyncDisposable
 
     public void ProcessIpcMessage(string jsonLine)
     {
+        if (string.IsNullOrEmpty(jsonLine) || jsonLine[0] != '{')
+        {
+            return;
+        }
+
         try
         {
             using var doc = JsonDocument.Parse(jsonLine);

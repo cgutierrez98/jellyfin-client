@@ -447,7 +447,7 @@ public sealed class JellyfinApiClient : IDisposable
 
     private async Task<T?> GetJsonSafeAsync<T>(string url, CancellationToken ct)
     {
-        using var response = await _http.GetAsync(url, ct);
+        using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
         {
             SessionExpired?.Invoke();

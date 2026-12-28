@@ -18,6 +18,7 @@ public sealed class SessionStore
 
     private readonly string _filePath;
     private readonly bool _useDpapi;
+    private readonly Dictionary<string, string> _protectedCache = new(StringComparer.Ordinal);
 
     public SessionStore(string? filePath = null, bool useDpapi = true)
     {
@@ -83,7 +84,7 @@ public sealed class SessionStore
         {
             if (_useDpapi && !string.IsNullOrEmpty(originalToken) && !originalToken.StartsWith(DpapiPrefix, StringComparison.Ordinal))
             {
-                var protectedVal = ProtectString(originalToken);
+                var protectedVal = ProtectStringCached(originalToken);
                 if (!string.IsNullOrEmpty(protectedVal))
                 {
                     session.AccessToken = DpapiPrefix + protectedVal;
@@ -97,7 +98,7 @@ public sealed class SessionStore
                     var tok = originalAccountTokens[i];
                     if (!string.IsNullOrEmpty(tok) && !tok.StartsWith(DpapiPrefix, StringComparison.Ordinal))
                     {
-                        var p = ProtectString(tok);
+                        var p = ProtectStringCached(tok);
                         if (!string.IsNullOrEmpty(p))
                         {
                             session.SavedAccounts[i].AccessToken = DpapiPrefix + p;
@@ -107,7 +108,9 @@ public sealed class SessionStore
             }
 
             var json = JsonSerializer.Serialize(session, JsonOptions);
-            File.WriteAllText(_filePath, json);
+            var tempPath = _filePath + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _filePath, overwrite: true);
         }
         finally
         {
@@ -125,6 +128,20 @@ public sealed class SessionStore
         session.UserId = string.Empty;
         session.UserName = string.Empty;
         Save(session);
+    }
+
+    private string ProtectStringCached(string plainText)
+    {
+        if (_protectedCache.TryGetValue(plainText, out var cached))
+        {
+            return cached;
+        }
+        var protectedVal = ProtectString(plainText);
+        if (!string.IsNullOrEmpty(protectedVal) && _protectedCache.Count < 32)
+        {
+            _protectedCache[plainText] = protectedVal;
+        }
+        return protectedVal;
     }
 
     private static string ProtectString(string plainText)

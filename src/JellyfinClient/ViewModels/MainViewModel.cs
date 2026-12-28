@@ -23,6 +23,7 @@ public sealed partial class MainViewModel : ObservableObject
     private CancellationTokenSource? _searchCts;
     private UpdateInfo? _pendingUpdate;
     private string? _cachedMpvVersion;
+    private DateTime _watchStatsFetchedAtUtc;
 
     public MainViewModel(JellyfinApiClient api, SessionStore sessionStore)
     {
@@ -429,11 +430,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var views = await _api.GetViewsAsync();
-            Libraries.Clear();
-            foreach (var v in views)
-            {
-                Libraries.Add(v);
-            }
+            Libraries.ReplaceAll(views);
 
             // Load Resume, NextUp, RecentlyPlayed, and every library's Latest shelf in parallel!
             var resumeTask = _api.GetResumeItemsAsync(16);
@@ -464,23 +461,24 @@ public sealed partial class MainViewModel : ObservableObject
             RecentlyPlayedItems.ReplaceAll(recentlyPlayed);
             HasRecentlyPlayedItems = RecentlyPlayedItems.Count > 0;
 
-            ResumeItems.Clear();
             var hidden = new HashSet<string>(Session.HiddenContinueWatchingIds, StringComparer.OrdinalIgnoreCase);
             var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var mergedResume = new List<BaseItemDto>(resume.Count + nextUp.Count);
             foreach (var r in resume)
             {
                 if (!hidden.Contains(r.Id) && seenIds.Add(r.Id))
                 {
-                    ResumeItems.Add(r);
+                    mergedResume.Add(r);
                 }
             }
             foreach (var n in nextUp)
             {
                 if (!hidden.Contains(n.Id) && seenIds.Add(n.Id))
                 {
-                    ResumeItems.Add(n);
+                    mergedResume.Add(n);
                 }
             }
+            ResumeItems.ReplaceAll(mergedResume);
             HasResumeItems = ResumeItems.Count > 0;
 
             LatestShelves.Clear();
@@ -646,12 +644,9 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var genres = await _api.GetGenresAsync(parentId);
-            LibraryGenres.Clear();
-            LibraryGenres.Add("Todos");
-            foreach (var g in genres)
-            {
-                LibraryGenres.Add(g);
-            }
+            var list = new List<string>(genres.Count + 1) { "Todos" };
+            list.AddRange(genres);
+            LibraryGenres.ReplaceAll(list);
         }
         catch
         {
@@ -675,17 +670,18 @@ public sealed partial class MainViewModel : ObservableObject
                 // Optional.
             }
 
-            ResumeItems.Clear();
             var hidden = new HashSet<string>(Session.HiddenContinueWatchingIds, StringComparer.OrdinalIgnoreCase);
             var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var merged = new List<BaseItemDto>(resume.Count + nextUp.Count);
             foreach (var r in resume)
             {
-                if (!hidden.Contains(r.Id) && seenIds.Add(r.Id)) ResumeItems.Add(r);
+                if (!hidden.Contains(r.Id) && seenIds.Add(r.Id)) merged.Add(r);
             }
             foreach (var n in nextUp)
             {
-                if (!hidden.Contains(n.Id) && seenIds.Add(n.Id)) ResumeItems.Add(n);
+                if (!hidden.Contains(n.Id) && seenIds.Add(n.Id)) merged.Add(n);
             }
+            ResumeItems.ReplaceAll(merged);
             HasResumeItems = ResumeItems.Count > 0;
         }
         catch
@@ -762,6 +758,22 @@ public sealed partial class MainViewModel : ObservableObject
             var page = await _api.GetLibraryItemsPageAsync(
                 SelectedLibrary.Id, SelectedSort, order, 120, _allLoadedLibraryItems.Count, SelectedFilter, SelectedGenre, year);
             _allLoadedLibraryItems.AddRange(page.Items);
+            if (!year.HasValue && page.Items.Count > 0)
+            {
+                var years = _allLoadedLibraryItems
+                    .Where(i => i.ProductionYear.HasValue)
+                    .Select(i => i.ProductionYear!.Value)
+                    .Distinct()
+                    .OrderByDescending(y => y)
+                    .Select(y => y.ToString())
+                    .ToList();
+                var list = new List<string>(years.Count + 1) { "Todos" };
+                list.AddRange(years);
+                if (list.Count != LibraryYears.Count)
+                {
+                    LibraryYears.ReplaceAll(list);
+                }
+            }
             ApplyLibraryResolutionFilter();
             LibraryTotalCount = page.TotalRecordCount;
             CanLoadMoreLibrary = _allLoadedLibraryItems.Count < LibraryTotalCount;
@@ -969,8 +981,7 @@ public sealed partial class MainViewModel : ObservableObject
                     {
                         if (DetailItem?.Id == full.Id)
                         {
-                            SimilarItems.Clear();
-                            foreach (var sim in similar) SimilarItems.Add(sim);
+                            SimilarItems.ReplaceAll(similar);
                             HasSimilarItems = SimilarItems.Count > 0;
                         }
                     });
@@ -984,10 +995,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (full.IsSeries)
             {
                 var seasons = await _api.GetSeasonsAsync(full.Id);
-                foreach (var s in seasons)
-                {
-                    DetailSeasons.Add(s);
-                }
+                DetailSeasons.ReplaceAll(seasons);
 
                 if (DetailSeasons.Count > 0)
                 {
@@ -1202,6 +1210,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 await _api.MarkPlayedAsync(target.Id);
             }
+            _watchStatsFetchedAtUtc = default;
 
             var refreshed = await _api.GetItemAsync(target.Id);
             if (DetailItem?.Id == refreshed.Id)
@@ -1247,6 +1256,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _api.MarkUnplayedAsync(SelectedSeason.Id);
+            _watchStatsFetchedAtUtc = default;
             await LoadSeasonEpisodesAsync(SelectedSeason);
             _ = RefreshResumeSilentlyAsync();
             StatusMessage = $"{SelectedSeason.Name} marcada como no vista.";
@@ -1264,6 +1274,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _api.MarkPlayedAsync(SelectedSeason.Id);
+            _watchStatsFetchedAtUtc = default;
             await LoadSeasonEpisodesAsync(SelectedSeason);
             _ = RefreshResumeSilentlyAsync();
             StatusMessage = $"{SelectedSeason.Name} marcada como vista.";
@@ -1454,10 +1465,15 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task LoadWatchStatsAsync()
     {
         if (!IsAuthenticated) return;
+        if (_watchStatsFetchedAtUtc != default && DateTime.UtcNow - _watchStatsFetchedAtUtc < TimeSpan.FromMinutes(5))
+        {
+            return;
+        }
         try
         {
             var (movies, episodes, hours) = await _api.GetWatchStatsAsync();
             WatchStatsSummary = $"{movies} películas vistas · {episodes} episodios vistos · {hours:0.0} h totales";
+            _watchStatsFetchedAtUtc = DateTime.UtcNow;
         }
         catch
         {
