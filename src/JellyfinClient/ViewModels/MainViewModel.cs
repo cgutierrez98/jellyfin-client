@@ -38,9 +38,8 @@ public sealed partial class MainViewModel : ObservableObject
         GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
             ? UpdateService.DefaultGitHubRepo
             : Session.GitHubRepo;
-        SelectedTheme = string.Equals(Session.Theme, ThemeService.LightTheme, StringComparison.OrdinalIgnoreCase)
-            ? ThemeService.LightTheme
-            : ThemeService.DarkTheme;
+        SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
+        RefreshSavedAccounts();
         CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
         RefreshMpvStatus();
 
@@ -80,6 +79,9 @@ public sealed partial class MainViewModel : ObservableObject
     public RangeObservableCollection<BaseItemDto> DetailCollectionItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> SimilarItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> PlaybackQueue { get; } = new();
+    public RangeObservableCollection<SavedAccount> SavedAccounts { get; } = new();
+
+    private readonly List<BaseItemDto> _allLoadedLibraryItems = new();
 
     [ObservableProperty] private BaseItemDto? _heroItem;
     [ObservableProperty] private BaseItemDto? _selectedLibrary;
@@ -87,6 +89,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _selectedSort = "SortName";
     [ObservableProperty] private string _selectedFilter = "All";
     [ObservableProperty] private string _selectedGenre = "Todos";
+    [ObservableProperty] private string _selectedYear = "Todos";
+    [ObservableProperty] private string _selectedResolution = "Todas";
+    [ObservableProperty] private bool _hasSavedAccounts;
+    [ObservableProperty] private bool _showHomeSkeleton;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _searchTypeFilter = "Movie,Series,Episode";
     [ObservableProperty] private BaseItemDto? _detailItem;
@@ -148,9 +154,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnSelectedThemeChanged(string value)
     {
-        var normalized = string.Equals(value, ThemeService.LightTheme, StringComparison.OrdinalIgnoreCase)
-            ? ThemeService.LightTheme
-            : ThemeService.DarkTheme;
+        var normalized = ThemeService.NormalizeTheme(value);
 
         if (!string.Equals(Session.Theme, normalized, StringComparison.OrdinalIgnoreCase))
         {
@@ -212,6 +216,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Session.IsAuthenticated)
         {
             _api.ConfigureSession(Session);
+            SaveCurrentAccountToList();
             UserDisplayName = Session.UserName;
             ConnectedServerUrl = Session.ServerUrl;
             IsAuthenticated = true;
@@ -333,6 +338,7 @@ public sealed partial class MainViewModel : ObservableObject
             Session.UserId = auth.User?.Id ?? string.Empty;
             Session.UserName = auth.User?.Name ?? UsernameInput;
             Session.AccessToken = auth.AccessToken;
+            SaveCurrentAccountToList();
             _sessionStore.Save(Session);
 
             UserDisplayName = Session.UserName;
@@ -384,6 +390,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!IsAuthenticated) return;
         CurrentPage = "Home";
         IsBusy = true;
+        ShowHomeSkeleton = LatestShelves.Count == 0 && !HasResumeItems;
         ErrorMessage = string.Empty;
         try
         {
@@ -467,7 +474,96 @@ public sealed partial class MainViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            ShowHomeSkeleton = false;
         }
+    }
+
+    [RelayCommand]
+    public async Task PlayRandomAsync(string? scope)
+    {
+        if (!IsAuthenticated) return;
+        IsBusy = true;
+        try
+        {
+            var parentId = string.Equals(scope, "library", StringComparison.OrdinalIgnoreCase)
+                ? SelectedLibrary?.Id
+                : null;
+            var item = await _api.GetRandomUnplayedItemAsync(parentId);
+            if (item is null)
+            {
+                StatusMessage = "No hay elementos sin ver disponibles para elegir al azar.";
+                return;
+            }
+            StatusMessage = $"🎲 Reproduciendo: {item.DisplayTitle}";
+            PlayItemRequested?.Invoke(item, 0);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error al elegir aleatorio: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void SaveCurrentAccountToList()
+    {
+        if (!Session.IsAuthenticated) return;
+        var existing = Session.SavedAccounts.FirstOrDefault(a =>
+            string.Equals(a.ServerUrl, Session.ServerUrl, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.UserId, Session.UserId, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            existing.UserName = Session.UserName;
+            existing.AccessToken = Session.AccessToken;
+        }
+        else
+        {
+            Session.SavedAccounts.Add(new SavedAccount
+            {
+                ServerUrl = Session.ServerUrl,
+                UserId = Session.UserId,
+                UserName = Session.UserName,
+                AccessToken = Session.AccessToken
+            });
+        }
+        RefreshSavedAccounts();
+    }
+
+    private void RefreshSavedAccounts()
+    {
+        SavedAccounts.ReplaceAll(Session.SavedAccounts);
+        HasSavedAccounts = SavedAccounts.Count > 0;
+    }
+
+    [RelayCommand]
+    public async Task SwitchAccountAsync(SavedAccount? account)
+    {
+        if (account is null || string.IsNullOrWhiteSpace(account.AccessToken)) return;
+        Session.ServerUrl = account.ServerUrl;
+        Session.UserId = account.UserId;
+        Session.UserName = account.UserName;
+        Session.AccessToken = account.AccessToken;
+        _sessionStore.Save(Session);
+        _api.ConfigureSession(Session);
+
+        UserDisplayName = Session.UserName;
+        ConnectedServerUrl = Session.ServerUrl;
+        IsAuthenticated = true;
+        CurrentPage = "Home";
+        StatusMessage = $"Sesión cambiada a {account.UserName}.";
+        await LoadHomeAsync();
+    }
+
+    [RelayCommand]
+    public void RemoveSavedAccount(SavedAccount? account)
+    {
+        if (account is null) return;
+        Session.SavedAccounts.RemoveAll(a => string.Equals(a.Id, account.Id, StringComparison.OrdinalIgnoreCase));
+        _sessionStore.Save(Session);
+        RefreshSavedAccounts();
+        StatusMessage = $"Perfil «{account.UserName}» eliminado.";
     }
 
     [RelayCommand]
@@ -545,11 +641,14 @@ public sealed partial class MainViewModel : ObservableObject
             var order = SelectedSort is "DateCreated" or "PremiereDate" or "CommunityRating"
                 ? "Descending"
                 : "Ascending";
+            int? year = int.TryParse(SelectedYear, out var parsedYear) ? parsedYear : null;
             var page = await _api.GetLibraryItemsPageAsync(
-                SelectedLibrary.Id, SelectedSort, order, 120, 0, SelectedFilter, SelectedGenre);
-            LibraryItems.ReplaceAll(page.Items);
+                SelectedLibrary.Id, SelectedSort, order, 120, 0, SelectedFilter, SelectedGenre, year);
+            _allLoadedLibraryItems.Clear();
+            _allLoadedLibraryItems.AddRange(page.Items);
+            ApplyLibraryResolutionFilter();
             LibraryTotalCount = page.TotalRecordCount;
-            CanLoadMoreLibrary = LibraryItems.Count < LibraryTotalCount;
+            CanLoadMoreLibrary = _allLoadedLibraryItems.Count < LibraryTotalCount;
         }
         catch (Exception ex)
         {
@@ -559,6 +658,18 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    public void ApplyLibraryResolutionFilter()
+    {
+        var items = SelectedResolution switch
+        {
+            "4K" => _allLoadedLibraryItems.Where(i => i.MaxVideoWidth >= 3800 || i.IsSeries).ToList(),
+            "1080p" => _allLoadedLibraryItems.Where(i => (i.MaxVideoWidth is >= 1900 and < 3800) || i.IsSeries).ToList(),
+            "720p" => _allLoadedLibraryItems.Where(i => (i.MaxVideoWidth is >= 1200 and < 1900) || i.IsSeries).ToList(),
+            _ => _allLoadedLibraryItems
+        };
+        LibraryItems.ReplaceAll(items);
     }
 
     [RelayCommand]
@@ -571,11 +682,13 @@ public sealed partial class MainViewModel : ObservableObject
             var order = SelectedSort is "DateCreated" or "PremiereDate" or "CommunityRating"
                 ? "Descending"
                 : "Ascending";
+            int? year = int.TryParse(SelectedYear, out var parsedYear) ? parsedYear : null;
             var page = await _api.GetLibraryItemsPageAsync(
-                SelectedLibrary.Id, SelectedSort, order, 120, LibraryItems.Count, SelectedFilter, SelectedGenre);
-            LibraryItems.AddRange(page.Items);
+                SelectedLibrary.Id, SelectedSort, order, 120, _allLoadedLibraryItems.Count, SelectedFilter, SelectedGenre, year);
+            _allLoadedLibraryItems.AddRange(page.Items);
+            ApplyLibraryResolutionFilter();
             LibraryTotalCount = page.TotalRecordCount;
-            CanLoadMoreLibrary = LibraryItems.Count < LibraryTotalCount;
+            CanLoadMoreLibrary = _allLoadedLibraryItems.Count < LibraryTotalCount;
         }
         catch (Exception ex)
         {
@@ -1151,9 +1264,8 @@ public sealed partial class MainViewModel : ObservableObject
         GitHubRepoInput = string.IsNullOrWhiteSpace(Session.GitHubRepo)
             ? UpdateService.DefaultGitHubRepo
             : Session.GitHubRepo;
-        SelectedTheme = string.Equals(Session.Theme, ThemeService.LightTheme, StringComparison.OrdinalIgnoreCase)
-            ? ThemeService.LightTheme
-            : ThemeService.DarkTheme;
+        SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
+        RefreshSavedAccounts();
         NavigateTo("Settings");
     }
 

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace JellyfinClient.Services;
 
@@ -9,10 +10,47 @@ public static class ThemeService
 {
     public const string DarkTheme = "Dark";
     public const string LightTheme = "Light";
+    public const string SystemTheme = "System";
+
+    public static string NormalizeTheme(string? theme)
+    {
+        if (string.Equals(theme, LightTheme, StringComparison.OrdinalIgnoreCase))
+            return LightTheme;
+        if (string.Equals(theme, SystemTheme, StringComparison.OrdinalIgnoreCase))
+            return SystemTheme;
+        return DarkTheme;
+    }
+
+    public static string ResolveTheme(string? theme, bool? systemPrefersLight = null)
+    {
+        var normalized = NormalizeTheme(theme);
+        if (normalized == SystemTheme)
+        {
+            var isLightSystem = systemPrefersLight ?? IsWindowsLightTheme();
+            return isLightSystem ? LightTheme : DarkTheme;
+        }
+        return normalized;
+    }
+
+    public static bool IsWindowsLightTheme()
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var val = key?.GetValue("AppsUseLightTheme");
+            return val is int i && i == 1;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static void ApplyTheme(string? theme, Window? window = null)
     {
-        var isLight = string.Equals(theme, LightTheme, StringComparison.OrdinalIgnoreCase);
+        var resolved = ResolveTheme(theme);
+        var isLight = string.Equals(resolved, LightTheme, StringComparison.OrdinalIgnoreCase);
         var res = Application.Current?.Resources;
         if (res is null)
         {
@@ -48,6 +86,12 @@ public static class ThemeService
             SetBrush(res, "DetailBackdropFade", Color.FromArgb(0x33, 0xF4, 0xF5, 0xF7), Color.FromArgb(0xFF, 0xF4, 0xF5, 0xF7));
             SetBrush(res, "CardPlaceholderBg", 0xE2, 0xE5, 0xEB);
             SetBrush(res, "CardPlaceholderFg", 0x9C, 0xA3, 0xAF);
+            SetBrush(res, "LoginCardBg", 0xFF, 0xFF, 0xFF, 0xF2);
+            SetBrush(res, "LoginCardBorder", 0xDC, 0xDF, 0xE5);
+            SetRadialBrush(res, "LoginBackdrop",
+                Color.FromArgb(0xFF, 0xF8, 0xE5, 0xE7),
+                Color.FromArgb(0xFF, 0xF4, 0xF5, 0xF7),
+                Color.FromArgb(0xFF, 0xE7, 0xEA, 0xF0));
         }
         else
         {
@@ -78,6 +122,12 @@ public static class ThemeService
             SetBrush(res, "DetailBackdropFade", Color.FromArgb(0x44, 0x14, 0x14, 0x14), Color.FromArgb(0xFF, 0x14, 0x14, 0x14));
             SetBrush(res, "CardPlaceholderBg", 0x1A, 0x1A, 0x1A);
             SetBrush(res, "CardPlaceholderFg", 0x33, 0x33, 0x33);
+            SetBrush(res, "LoginCardBg", 0x00, 0x00, 0x00, 0xCC);
+            SetBrush(res, "LoginCardBorder", 0x00, 0x00, 0x00, 0x00);
+            SetRadialBrush(res, "LoginBackdrop",
+                Color.FromArgb(0xFF, 0x45, 0x0A, 0x0E),
+                Color.FromArgb(0xFF, 0x14, 0x14, 0x14),
+                Color.FromArgb(0xFF, 0x05, 0x05, 0x05));
         }
 
         if (window is not null)
@@ -116,6 +166,22 @@ public static class ThemeService
     private static void SetBrush(ResourceDictionary res, string key, Color top, Color bottom)
     {
         var brush = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+        brush.Freeze();
+        res[key] = brush;
+    }
+
+    private static void SetRadialBrush(ResourceDictionary res, string key, Color center, Color mid, Color edge)
+    {
+        var brush = new RadialGradientBrush
+        {
+            Center = new Point(0.5, 0.35),
+            GradientOrigin = new Point(0.5, 0.35),
+            RadiusX = 0.85,
+            RadiusY = 0.85
+        };
+        brush.GradientStops.Add(new GradientStop(center, 0));
+        brush.GradientStops.Add(new GradientStop(mid, 0.55));
+        brush.GradientStops.Add(new GradientStop(edge, 1));
         brush.Freeze();
         res[key] = brush;
     }

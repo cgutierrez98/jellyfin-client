@@ -51,6 +51,14 @@ public sealed class SessionStore
                 data.AccessToken = UnprotectString(data.AccessToken[DpapiPrefix.Length..]);
             }
 
+            foreach (var acc in data.SavedAccounts)
+            {
+                if (!string.IsNullOrEmpty(acc.AccessToken) && acc.AccessToken.StartsWith(DpapiPrefix, StringComparison.Ordinal))
+                {
+                    acc.AccessToken = UnprotectString(acc.AccessToken[DpapiPrefix.Length..]);
+                }
+            }
+
             return data;
         }
         catch (Exception ex)
@@ -70,6 +78,7 @@ public sealed class SessionStore
 
         // Encrypt AccessToken on disk without mutating the in-memory session object.
         var originalToken = session.AccessToken;
+        var originalAccountTokens = session.SavedAccounts.Select(a => a.AccessToken).ToList();
         try
         {
             if (_useDpapi && !string.IsNullOrEmpty(originalToken) && !originalToken.StartsWith(DpapiPrefix, StringComparison.Ordinal))
@@ -81,12 +90,32 @@ public sealed class SessionStore
                 }
             }
 
+            if (_useDpapi)
+            {
+                for (var i = 0; i < session.SavedAccounts.Count; i++)
+                {
+                    var tok = originalAccountTokens[i];
+                    if (!string.IsNullOrEmpty(tok) && !tok.StartsWith(DpapiPrefix, StringComparison.Ordinal))
+                    {
+                        var p = ProtectString(tok);
+                        if (!string.IsNullOrEmpty(p))
+                        {
+                            session.SavedAccounts[i].AccessToken = DpapiPrefix + p;
+                        }
+                    }
+                }
+            }
+
             var json = JsonSerializer.Serialize(session, JsonOptions);
             File.WriteAllText(_filePath, json);
         }
         finally
         {
             session.AccessToken = originalToken;
+            for (var i = 0; i < session.SavedAccounts.Count && i < originalAccountTokens.Count; i++)
+            {
+                session.SavedAccounts[i].AccessToken = originalAccountTokens[i];
+            }
         }
     }
 

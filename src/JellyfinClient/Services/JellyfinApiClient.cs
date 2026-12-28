@@ -186,11 +186,12 @@ public sealed class JellyfinApiClient : IDisposable
         int startIndex = 0,
         string? filter = null,
         string? genre = null,
+        int? year = null,
         CancellationToken ct = default)
     {
         EnsureAuthenticated();
         var url =
-            $"{_serverUrl}/Users/{_userId}/Items?ParentId={Uri.EscapeDataString(parentId)}&IncludeItemTypes=Movie,Series&Recursive=true&SortBy={Uri.EscapeDataString(sortBy)}&SortOrder={Uri.EscapeDataString(sortOrder)}&StartIndex={startIndex}&Limit={limit}&Fields=Overview,Genres,PrimaryImageAspectRatio";
+            $"{_serverUrl}/Users/{_userId}/Items?ParentId={Uri.EscapeDataString(parentId)}&IncludeItemTypes=Movie,Series&Recursive=true&SortBy={Uri.EscapeDataString(sortBy)}&SortOrder={Uri.EscapeDataString(sortOrder)}&StartIndex={startIndex}&Limit={limit}&Fields=Overview,Genres,MediaSources,PrimaryImageAspectRatio";
         if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "All", StringComparison.OrdinalIgnoreCase))
         {
             url += $"&Filters={Uri.EscapeDataString(filter)}";
@@ -199,10 +200,33 @@ public sealed class JellyfinApiClient : IDisposable
         {
             url += $"&Genres={Uri.EscapeDataString(genre)}";
         }
+        if (year.HasValue)
+        {
+            url += $"&Years={year.Value}";
+        }
 
         var result = await GetJsonSafeAsync<ItemsResponse>(url, ct) ?? new ItemsResponse();
         PopulateImageUrls(result.Items);
         return result;
+    }
+
+    public async Task<BaseItemDto?> GetRandomUnplayedItemAsync(string? parentId = null, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?IncludeItemTypes=Movie,Episode&Recursive=true&Filters=IsUnplayed&SortBy=Random&Limit=1&Fields=Overview,Genres,MediaSources,PrimaryImageAspectRatio";
+        if (!string.IsNullOrWhiteSpace(parentId))
+        {
+            url += $"&ParentId={Uri.EscapeDataString(parentId)}";
+        }
+
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var item = result?.Items.FirstOrDefault();
+        if (item is not null)
+        {
+            PopulateImageUrls(item);
+        }
+        return item;
     }
 
     public async Task<List<string>> GetGenresAsync(string parentId, CancellationToken ct = default)
@@ -503,6 +527,10 @@ public sealed class JellyfinApiClient : IDisposable
         if (item.ImageTags.TryGetValue("Primary", out var primaryTag))
         {
             item.PosterUrl = GetImageUrl(item.Id, "Primary", 420, primaryTag);
+            if (item.IsEpisode)
+            {
+                item.EpisodeThumbUrl = GetImageUrl(item.Id, "Primary", 320, primaryTag);
+            }
         }
         else if (item.IsEpisode && !string.IsNullOrWhiteSpace(item.SeriesId))
         {

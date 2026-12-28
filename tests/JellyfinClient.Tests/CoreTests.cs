@@ -282,5 +282,88 @@ public class CoreTests
         Assert.Contains("TRUEHD 7.1", movie.TechInfoText);
         Assert.Contains("MKV", movie.TechInfoText);
         Assert.Contains("Remux (4K HEVC)", movie.MediaSources[0].DisplayLabel);
+        Assert.Equal(3840, movie.MaxVideoWidth);
+    }
+
+    [Theory]
+    [InlineData("Light", true, "Light")]
+    [InlineData("Light", false, "Light")]
+    [InlineData("Dark", true, "Dark")]
+    [InlineData("System", true, "Light")]
+    [InlineData("System", false, "Dark")]
+    [InlineData("unknown", true, "Dark")]
+    [InlineData(null, false, "Dark")]
+    public void ThemeService_ResolveTheme_HandlesAllModes(string? input, bool systemLight, string expected)
+    {
+        Assert.Equal(expected, ThemeService.ResolveTheme(input, systemLight));
+    }
+
+    [Fact]
+    public void SessionStore_PersistsSavedAccounts_And_SeriesTrackLangPrefs()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"jf-accounts-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new SessionStore(tempFile);
+            var session = new SessionData
+            {
+                ServerUrl = "http://localhost:8096",
+                UserId = "u1",
+                UserName = "carlos",
+                AccessToken = "tok-main",
+                Theme = ThemeService.SystemTheme,
+                SavedAccounts =
+                [
+                    new SavedAccount { Id = "a1", ServerUrl = "http://s1:8096", UserId = "u1", UserName = "carlos", AccessToken = "tok-1" },
+                    new SavedAccount { Id = "a2", ServerUrl = "https://s2.example.com", UserId = "u2", UserName = "ana", AccessToken = "tok-2" }
+                ],
+                SeriesTrackPreferences = new Dictionary<string, SeriesTrackPreference>
+                {
+                    ["series-99"] = new SeriesTrackPreference { AudioTrackId = 2, SubtitleTrackId = 3, AudioLang = "jpn", SubLang = "spa" }
+                }
+            };
+
+            store.Save(session);
+            var rawJson = File.ReadAllText(tempFile);
+            Assert.DoesNotContain("tok-1", rawJson);
+            Assert.DoesNotContain("tok-2", rawJson);
+
+            var loaded = store.Load();
+            Assert.Equal(ThemeService.SystemTheme, loaded.Theme);
+            Assert.Equal(2, loaded.SavedAccounts.Count);
+            Assert.Equal("tok-1", loaded.SavedAccounts[0].AccessToken);
+            Assert.Equal("tok-2", loaded.SavedAccounts[1].AccessToken);
+            Assert.Equal("ana · s2.example.com", loaded.SavedAccounts[1].DisplayLabel);
+            Assert.Equal("jpn", loaded.SeriesTrackPreferences["series-99"].AudioLang);
+            Assert.Equal("spa", loaded.SeriesTrackPreferences["series-99"].SubLang);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void PopulateImageUrls_SetsEpisodeThumbUrl_ForEpisodes()
+    {
+        using var api = new JellyfinApiClient();
+        api.ConfigureSession(new SessionData
+        {
+            ServerUrl = "http://localhost:8096",
+            UserId = "u1",
+            AccessToken = "tok"
+        });
+
+        var ep = new BaseItemDto
+        {
+            Id = "ep-1",
+            Type = "Episode",
+            SeriesId = "ser-1",
+            ImageTags = new Dictionary<string, string> { ["Primary"] = "tag123" }
+        };
+
+        api.PopulateImageUrls(ep);
+        Assert.Equal("http://localhost:8096/Items/ep-1/Images/Primary?maxWidth=420&quality=90&tag=tag123", ep.PosterUrl);
+        Assert.Equal("http://localhost:8096/Items/ep-1/Images/Primary?maxWidth=320&quality=90&tag=tag123", ep.EpisodeThumbUrl);
     }
 }

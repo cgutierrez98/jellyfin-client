@@ -15,6 +15,7 @@ public sealed class SessionData
     public string? PreferredAudioLang { get; set; }
     public string? PreferredSubLang { get; set; }
     public Dictionary<string, SeriesTrackPreference> SeriesTrackPreferences { get; set; } = new();
+    public List<SavedAccount> SavedAccounts { get; set; } = new();
     public List<string> HiddenContinueWatchingIds { get; set; } = new();
     public string? GitHubRepo { get; set; } = Services.UpdateService.DefaultGitHubRepo;
     public string Theme { get; set; } = Services.ThemeService.DarkTheme;
@@ -91,7 +92,22 @@ public sealed class BaseItemDto
     public string? PosterUrl { get; set; }
 
     [JsonIgnore]
+    public string? EpisodeThumbUrl { get; set; }
+
+    [JsonIgnore]
     public string? BackdropUrl { get; set; }
+
+    [JsonIgnore]
+    public int MaxVideoWidth
+    {
+        get
+        {
+            var source = MediaSources.FirstOrDefault();
+            var streams = source?.MediaStreams is { Count: > 0 } ? source.MediaStreams : MediaStreams;
+            var video = streams.FirstOrDefault(s => string.Equals(s.Type, "Video", StringComparison.OrdinalIgnoreCase));
+            return video?.Width ?? 0;
+        }
+    }
 
     [JsonIgnore]
     public bool IsSeries => string.Equals(Type, "Series", StringComparison.OrdinalIgnoreCase);
@@ -380,6 +396,20 @@ public sealed class SeriesTrackPreference
 {
     public int? AudioTrackId { get; set; }
     public int? SubtitleTrackId { get; set; }
+    public string? AudioLang { get; set; }
+    public string? SubLang { get; set; }
+}
+
+public sealed class SavedAccount
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string ServerUrl { get; set; } = string.Empty;
+    public string UserId { get; set; } = string.Empty;
+    public string UserName { get; set; } = string.Empty;
+    public string AccessToken { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public string DisplayLabel => $"{UserName} · {ServerUrl.Replace("http://", "").Replace("https://", "")}";
 }
 
 public sealed class MediaSegmentsResponse

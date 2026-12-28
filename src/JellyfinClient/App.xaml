@@ -37,6 +37,13 @@
         <SolidColorBrush x:Key="ProgressTrack" Color="#333333"/>
         <SolidColorBrush x:Key="CardPlaceholderBg" Color="#1A1A1A"/>
         <SolidColorBrush x:Key="CardPlaceholderFg" Color="#333333"/>
+        <SolidColorBrush x:Key="LoginCardBg" Color="#CC000000"/>
+        <SolidColorBrush x:Key="LoginCardBorder" Color="#00000000"/>
+        <RadialGradientBrush x:Key="LoginBackdrop" Center="0.5,0.35" GradientOrigin="0.5,0.35" RadiusX="0.85" RadiusY="0.85">
+            <GradientStop Color="#450A0E" Offset="0"/>
+            <GradientStop Color="#141414" Offset="0.55"/>
+            <GradientStop Color="#050505" Offset="1"/>
+        </RadialGradientBrush>
         <LinearGradientBrush x:Key="DetailBackdropFade" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#44141414" Offset="0"/>
             <GradientStop Color="#FF141414" Offset="1"/>
@@ -86,10 +93,10 @@
         </Style>
 
         <Style x:Key="DarkPasswordBox" TargetType="PasswordBox">
-            <Setter Property="Background" Value="#333333"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
-            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="14,11"/>
             <Setter Property="FontSize" Value="14"/>
@@ -105,8 +112,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsFocused" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#404040"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

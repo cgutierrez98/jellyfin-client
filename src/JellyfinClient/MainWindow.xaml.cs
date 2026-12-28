@@ -188,6 +188,7 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         ThemeService.ApplyTheme(_vm.Session.Theme, this);
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
         {
@@ -262,6 +263,43 @@ public partial class MainWindow : Window
         await _vm.ReloadLibraryItemsAsync();
         LibraryScrollViewer?.ScrollToTop();
     }
+
+    private void ResolutionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || ResolutionCombo.SelectedItem is not ComboBoxItem { Tag: string res })
+        {
+            return;
+        }
+
+        _vm.SelectedResolution = res;
+        _vm.ApplyLibraryResolutionFilter();
+        LibraryScrollViewer?.ScrollToTop();
+    }
+
+    private async void YearCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || YearCombo.SelectedItem is not ComboBoxItem { Tag: string year })
+        {
+            return;
+        }
+
+        _vm.SelectedYear = year;
+        await _vm.ReloadLibraryItemsAsync();
+        LibraryScrollViewer?.ScrollToTop();
+    }
+
+    private void SystemEvents_UserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == Microsoft.Win32.UserPreferenceCategory.General &&
+            string.Equals(_vm.SelectedTheme, ThemeService.SystemTheme, StringComparison.OrdinalIgnoreCase))
+        {
+            Dispatcher.BeginInvoke(() => ThemeService.ApplyTheme(ThemeService.SystemTheme, this));
+        }
+    }
+
+    private void ThumbPrev_Click(object? sender, EventArgs e) => DockPrev_Click(this, new RoutedEventArgs());
+    private void ThumbPlayPause_Click(object? sender, EventArgs e) => DockPlayPause_Click(this, new RoutedEventArgs());
+    private void ThumbNext_Click(object? sender, EventArgs e) => DockNext_Click(this, new RoutedEventArgs());
 
     private void EnsureOverlay()
     {
@@ -683,8 +721,18 @@ public partial class MainWindow : Window
             _vm.Session.SeriesTrackPreferences[seriesId] = pref;
         }
 
-        if (audioId.HasValue) pref.AudioTrackId = audioId.Value;
-        if (subId.HasValue) pref.SubtitleTrackId = subId.Value;
+        if (audioId.HasValue)
+        {
+            pref.AudioTrackId = audioId.Value;
+            pref.AudioLang = _lastTracks.FirstOrDefault(t => t.Type == "audio" && t.Id == audioId.Value)?.Lang;
+        }
+        if (subId.HasValue)
+        {
+            pref.SubtitleTrackId = subId.Value;
+            pref.SubLang = subId.Value == 0
+                ? "off"
+                : _lastTracks.FirstOrDefault(t => t.Type == "sub" && t.Id == subId.Value)?.Lang;
+        }
         _sessionStore.Save(_vm.Session);
     }
 
@@ -695,13 +743,35 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(seriesId) &&
             _vm.Session.SeriesTrackPreferences.TryGetValue(seriesId, out var seriesPref))
         {
-            if (seriesPref.AudioTrackId is int aId && tracks.Any(t => t.Type == "audio" && t.Id == aId))
+            var audioMatch = !string.IsNullOrWhiteSpace(seriesPref.AudioLang)
+                ? tracks.FirstOrDefault(t => t.Type == "audio" && string.Equals(t.Lang, seriesPref.AudioLang, StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (audioMatch is not null)
+            {
+                _ = _mpv.SetAudioTrackAsync(audioMatch.Id);
+            }
+            else if (seriesPref.AudioTrackId is int aId && tracks.Any(t => t.Type == "audio" && t.Id == aId))
             {
                 _ = _mpv.SetAudioTrackAsync(aId);
             }
-            if (seriesPref.SubtitleTrackId is int sId && (sId == 0 || tracks.Any(t => t.Type == "sub" && t.Id == sId)))
+
+            if (string.Equals(seriesPref.SubLang, "off", StringComparison.OrdinalIgnoreCase))
             {
-                _ = _mpv.SetSubtitleTrackAsync(sId);
+                _ = _mpv.SetSubtitleTrackAsync(0);
+            }
+            else
+            {
+                var subMatch = !string.IsNullOrWhiteSpace(seriesPref.SubLang)
+                    ? tracks.FirstOrDefault(t => t.Type == "sub" && string.Equals(t.Lang, seriesPref.SubLang, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                if (subMatch is not null)
+                {
+                    _ = _mpv.SetSubtitleTrackAsync(subMatch.Id);
+                }
+                else if (seriesPref.SubtitleTrackId is int sId && (sId == 0 || tracks.Any(t => t.Type == "sub" && t.Id == sId)))
+                {
+                    _ = _mpv.SetSubtitleTrackAsync(sId);
+                }
             }
             return;
         }
@@ -1722,6 +1792,7 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _progressReportTimer.Stop();
         _upNextTimer.Stop();
         NativePower.AllowSleep();

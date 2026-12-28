@@ -19,6 +19,39 @@
         SizeChanged="MainWindow_BoundsChanged"
         StateChanged="MainWindow_StateChanged"
         PreviewKeyDown="MainWindow_PreviewKeyDown">
+    <Window.TaskbarItemInfo>
+        <TaskbarItemInfo>
+            <TaskbarItemInfo.ThumbButtonInfos>
+                <ThumbButtonInfo Description="Episodio anterior" Click="ThumbPrev_Click">
+                    <ThumbButtonInfo.ImageSource>
+                        <DrawingImage>
+                            <DrawingImage.Drawing>
+                                <GeometryDrawing Brush="#FFFFFF" Geometry="M4,4 L6,4 L6,16 L4,16 Z M16,4 L7,10 L16,16 Z"/>
+                            </DrawingImage.Drawing>
+                        </DrawingImage>
+                    </ThumbButtonInfo.ImageSource>
+                </ThumbButtonInfo>
+                <ThumbButtonInfo Description="Reproducir / Pausar" Click="ThumbPlayPause_Click">
+                    <ThumbButtonInfo.ImageSource>
+                        <DrawingImage>
+                            <DrawingImage.Drawing>
+                                <GeometryDrawing Brush="#E50914" Geometry="M6,4 L16,10 L6,16 Z"/>
+                            </DrawingImage.Drawing>
+                        </DrawingImage>
+                    </ThumbButtonInfo.ImageSource>
+                </ThumbButtonInfo>
+                <ThumbButtonInfo Description="Siguiente episodio" Click="ThumbNext_Click">
+                    <ThumbButtonInfo.ImageSource>
+                        <DrawingImage>
+                            <DrawingImage.Drawing>
+                                <GeometryDrawing Brush="#FFFFFF" Geometry="M14,4 L16,4 L16,16 L14,16 Z M4,4 L13,10 L4,16 Z"/>
+                            </DrawingImage.Drawing>
+                        </DrawingImage>
+                    </ThumbButtonInfo.ImageSource>
+                </ThumbButtonInfo>
+            </TaskbarItemInfo.ThumbButtonInfos>
+        </TaskbarItemInfo>
+    </Window.TaskbarItemInfo>
     <Window.Resources>
         <DataTemplate x:Key="PosterCardTemplate">
             <Button Style="{StaticResource PosterCardButton}"
@@ -344,14 +377,8 @@
 
     <Grid>
         <!-- LOGIN VIEW -->
-        <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource InvertBoolToVis}}">
-            <Grid.Background>
-                <RadialGradientBrush Center="0.5,0.35" RadiusX="0.85" RadiusY="0.85">
-                    <GradientStop Color="#450A0E" Offset="0"/>
-                    <GradientStop Color="#141414" Offset="0.55"/>
-                    <GradientStop Color="#050505" Offset="1"/>
-                </RadialGradientBrush>
-            </Grid.Background>
+        <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource InvertBoolToVis}}"
+              Background="{DynamicResource LoginBackdrop}">
 
             <TextBlock Text="JELLYFIN"
                        FontSize="32"
@@ -363,29 +390,31 @@
 
             <Border Width="420"
                     Padding="44,40"
-                    CornerRadius="6"
-                    Background="#CC000000"
+                    CornerRadius="8"
+                    Background="{DynamicResource LoginCardBg}"
+                    BorderBrush="{DynamicResource LoginCardBorder}"
+                    BorderThickness="1"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel>
                     <TextBlock Text="Iniciar sesión"
                                FontSize="30"
                                FontWeight="Bold"
-                               Foreground="#FFFFFF"
+                               Foreground="{DynamicResource TextPrimary}"
                                Margin="0,0,0,24"/>
 
-                    <TextBlock Text="Servidor Jellyfin" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                    <TextBlock Text="Servidor Jellyfin" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                     <TextBox Style="{StaticResource DarkTextBox}"
                              Text="{Binding ServerUrlInput, UpdateSourceTrigger=PropertyChanged}"
                              Margin="0,0,0,16"/>
 
-                    <TextBlock Text="Usuario" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                    <TextBlock Text="Usuario" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                     <TextBox x:Name="LoginUserBox"
                              Style="{StaticResource DarkTextBox}"
                              Text="{Binding UsernameInput, UpdateSourceTrigger=PropertyChanged}"
                              Margin="0,0,0,16"/>
 
-                    <TextBlock Text="Contraseña" FontSize="12" Foreground="#B3B3B3" Margin="0,0,0,6"/>
+                    <TextBlock Text="Contraseña" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                     <PasswordBox x:Name="LoginPasswordBox"
                                  Style="{StaticResource DarkPasswordBox}"
                                  KeyDown="LoginPasswordBox_KeyDown"
@@ -406,7 +435,7 @@
 
                     <TextBlock Text="{Binding MpvStatusText}"
                                FontSize="11"
-                               Foreground="#808080"
+                               Foreground="{DynamicResource TextMuted}"
                                TextWrapping="Wrap"
                                Margin="0,20,0,0"/>
                 </StackPanel>
@@ -724,6 +753,14 @@
                             <DockPanel Margin="0,0,0,18">
                                 <TextBlock Text="Inicio" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="🎲  Sorpréndeme"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Padding="12,5"
+                                            FontSize="12"
+                                            Margin="0,0,14,0"
+                                            ToolTip="Reproducir una película o episodio sin ver al azar"
+                                            Command="{Binding PlayRandomCommand}"
+                                            CommandParameter="home"/>
                                     <TextBlock Text="▦" Foreground="{DynamicResource TextMuted}" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                     <Slider Width="92"
                                             Minimum="128"
@@ -733,6 +770,26 @@
                                             ToolTip="Tamaño de carátulas"/>
                                 </StackPanel>
                             </DockPanel>
+
+                            <!-- Skeleton cards while Home loads initially -->
+                            <WrapPanel Margin="0,0,0,26"
+                                       Visibility="{Binding ShowHomeSkeleton, Converter={StaticResource BoolToVis}}">
+                                <WrapPanel.Triggers>
+                                    <EventTrigger RoutedEvent="Loaded">
+                                        <BeginStoryboard>
+                                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.4" To="0.95" Duration="0:0:0.85"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </WrapPanel.Triggers>
+                                <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
+                                <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
+                                <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
+                                <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
+                                <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
+                                <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
+                            </WrapPanel>
 
                             <!-- Continuar viendo (Resume + Next Up) -->
                             <StackPanel Margin="0,0,0,26">
@@ -843,13 +900,49 @@
                                        Foreground="{DynamicResource TextPrimary}"
                                        VerticalAlignment="Center"/>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Slider Width="84"
+                                <Button Content="🎲"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="10,5"
+                                        FontSize="12.5"
+                                        Margin="0,0,10,0"
+                                        ToolTip="Elegir al azar de esta biblioteca"
+                                        Command="{Binding PlayRandomCommand}"
+                                        CommandParameter="library"/>
+                                <Slider Width="76"
                                         Minimum="128"
                                         Maximum="228"
                                         Value="{Binding PosterWidth, Mode=TwoWay}"
                                         VerticalAlignment="Center"
-                                        Margin="0,0,12,0"
+                                        Margin="0,0,10,0"
                                         ToolTip="Tamaño de carátulas"/>
+                                <ComboBox x:Name="ResolutionCombo"
+                                          Width="94"
+                                          Height="32"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,8,0"
+                                          SelectionChanged="ResolutionCombo_SelectionChanged"
+                                          ToolTip="Filtrar por resolución">
+                                    <ComboBoxItem Content="Calidad" Tag="Todas" IsSelected="True"/>
+                                    <ComboBoxItem Content="4K" Tag="4K"/>
+                                    <ComboBoxItem Content="1080p" Tag="1080p"/>
+                                    <ComboBoxItem Content="720p" Tag="720p"/>
+                                </ComboBox>
+                                <ComboBox x:Name="YearCombo"
+                                          Width="92"
+                                          Height="32"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,8,0"
+                                          SelectionChanged="YearCombo_SelectionChanged"
+                                          ToolTip="Filtrar por año">
+                                    <ComboBoxItem Content="Año" Tag="Todos" IsSelected="True"/>
+                                    <ComboBoxItem Content="2026" Tag="2026"/>
+                                    <ComboBoxItem Content="2025" Tag="2025"/>
+                                    <ComboBoxItem Content="2024" Tag="2024"/>
+                                    <ComboBoxItem Content="2023" Tag="2023"/>
+                                    <ComboBoxItem Content="2022" Tag="2022"/>
+                                    <ComboBoxItem Content="2021" Tag="2021"/>
+                                    <ComboBoxItem Content="2020" Tag="2020"/>
+                                </ComboBox>
                                 <ComboBox x:Name="FilterCombo"
                                           Width="132"
                                           Height="32"
@@ -1200,7 +1293,8 @@
                                                     </Border.Style>
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="46"/>
+                                                            <ColumnDefinition Width="42"/>
+                                                            <ColumnDefinition Width="124"/>
                                                             <ColumnDefinition Width="*"/>
                                                             <ColumnDefinition Width="Auto"/>
                                                             <ColumnDefinition Width="Auto"/>
@@ -1213,7 +1307,20 @@
                                                                    Foreground="{DynamicResource TextSecondary}"
                                                                    VerticalAlignment="Center"/>
 
-                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                        <Border Grid.Column="1"
+                                                                Width="112" Height="63"
+                                                                CornerRadius="4"
+                                                                ClipToBounds="True"
+                                                                Background="{DynamicResource CardPlaceholderBg}"
+                                                                Margin="0,0,12,0"
+                                                                VerticalAlignment="Center">
+                                                            <Image controls:CachedImage.SourceUrl="{Binding EpisodeThumbUrl}"
+                                                                   controls:CachedImage.DecodeWidth="224"
+                                                                   Stretch="UniformToFill"
+                                                                   RenderOptions.BitmapScalingMode="Linear"/>
+                                                        </Border>
+
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,16,0">
                                                             <StackPanel Orientation="Horizontal">
                                                                 <TextBlock Text="{Binding Name}"
                                                                            FontSize="14.5"
@@ -1241,14 +1348,14 @@
                                                                          Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}"/>
                                                         </StackPanel>
 
-                                                        <TextBlock Grid.Column="2"
+                                                        <TextBlock Grid.Column="3"
                                                                    Text="{Binding DurationText}"
                                                                    FontSize="12.5"
                                                                    Foreground="{DynamicResource TextSecondary}"
                                                                    VerticalAlignment="Center"
                                                                    Margin="0,0,16,0"/>
 
-                                                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
                                                             <Button Content="{Binding PlayedButtonLabel}"
                                                                     Style="{StaticResource SecondaryButton}"
                                                                     Padding="10,7"
@@ -1337,6 +1444,40 @@
                                             Padding="16,8"
                                             HorizontalAlignment="Left"
                                             Command="{Binding SignOutCommand}"/>
+
+                                    <StackPanel Margin="0,14,0,0"
+                                                Visibility="{Binding HasSavedAccounts, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Perfiles guardados" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                                        <ItemsControl ItemsSource="{Binding SavedAccounts}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel Margin="0,3">
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                            <Button Content="Cambiar"
+                                                                    Style="{StaticResource SecondaryButton}"
+                                                                    Padding="10,4"
+                                                                    FontSize="11.5"
+                                                                    Margin="0,0,6,0"
+                                                                    Command="{Binding DataContext.SwitchAccountCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}"/>
+                                                            <Button Content="✕"
+                                                                    Style="{StaticResource SecondaryButton}"
+                                                                    Padding="8,4"
+                                                                    FontSize="11.5"
+                                                                    ToolTip="Quitar perfil"
+                                                                    Command="{Binding DataContext.RemoveSavedAccountCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding DisplayLabel}"
+                                                                   Foreground="{DynamicResource TextPrimary}"
+                                                                   FontSize="12.5"
+                                                                   VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -1353,6 +1494,7 @@
                                               SelectionChanged="ThemeCombo_SelectionChanged">
                                         <ComboBoxItem Content="Oscuro" Tag="Dark"/>
                                         <ComboBoxItem Content="Claro" Tag="Light"/>
+                                        <ComboBoxItem Content="Sistema (Windows)" Tag="System"/>
                                     </ComboBox>
                                 </StackPanel>
                             </Border>
