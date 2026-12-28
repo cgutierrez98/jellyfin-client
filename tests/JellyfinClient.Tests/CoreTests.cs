@@ -366,4 +366,19 @@ public class CoreTests
         Assert.Equal("http://localhost:8096/Items/ep-1/Images/Primary?maxWidth=420&quality=90&tag=tag123", ep.PosterUrl);
         Assert.Equal("http://localhost:8096/Items/ep-1/Images/Primary?maxWidth=320&quality=90&tag=tag123", ep.EpisodeThumbUrl);
     }
+
+    [Fact]
+    public void DownloadService_SanitizesFileName_And_FormatsSize()
+    {
+        var safe = DownloadService.SanitizeFileName("Mi: Película / Especial? *2026*");
+        Assert.DoesNotContain(":", safe);
+        Assert.DoesNotContain("/", safe);
+        Assert.DoesNotContain("?", safe);
+        Assert.DoesNotContain("*", safe);
+
+        var gbItem = new DownloadedItem { FileSizeBytes = 2L * 1024 * 1024 * 1024 };
+        var mbItem = new DownloadedItem { FileSizeBytes = 250L * 1024 * 1024 };
+        Assert.Equal($"{2.0:0.00} GB", gbItem.SizeText);
+        Assert.Equal($"{250.0:0.0} MB", mbItem.SizeText);
+    }
 }

@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     private readonly SessionStore _sessionStore = new();
     private readonly MainViewModel _vm;
     private readonly MpvController _mpv = new();
+    private readonly TrayIconService _tray = new();
+    private readonly SmtcService _smtc = new();
     private readonly DispatcherTimer _progressReportTimer;
     private readonly DispatcherTimer _upNextTimer;
     private readonly DispatcherTimer _globalToastTimer;
@@ -84,6 +86,7 @@ public partial class MainWindow : Window
             if (paused) NativePower.AllowSleep();
             else if (_vm.IsPlayerActive) NativePower.PreventSleep();
             _vm.MiniPlayPauseGlyph = paused ? "▶" : "❚❚";
+            _smtc.UpdatePlaybackStatus(!paused, _vm.IsPlayerActive);
             _overlay?.UpdatePaused(paused);
             _ = ReportProgressSafeAsync();
         });
@@ -189,6 +192,20 @@ public partial class MainWindow : Window
     {
         ThemeService.ApplyTheme(_vm.Session.Theme, this);
         ApplyWindowTaskbarIcon();
+        _tray.RestoreRequested += () => Dispatcher.BeginInvoke(() =>
+        {
+            Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+        });
+        _tray.ContextMenuRequested += () => Dispatcher.BeginInvoke(ShowTrayContextMenu);
+        _tray.Initialize(this, "Jellyfin Client");
+        _smtc.PlayRequested += () => Dispatcher.BeginInvoke(async () => await _mpv.SetPauseAsync(false));
+        _smtc.PauseRequested += () => Dispatcher.BeginInvoke(async () => await _mpv.SetPauseAsync(true));
+        _smtc.NextRequested += () => Dispatcher.BeginInvoke(async () => await PlayNextEpisodeAsync());
+        _smtc.PreviousRequested += () => Dispatcher.BeginInvoke(async () => await PlayPreviousEpisodeAsync());
+        _smtc.StopRequested += () => Dispatcher.BeginInvoke(async () => await StopPlaybackAndExitAsync());
+        _smtc.Initialize(this);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
@@ -356,6 +373,125 @@ public partial class MainWindow : Window
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    private void ShowTrayContextMenu()
+    {
+        var menu = new ContextMenu();
+        var showMi = new MenuItem { Header = "Mostrar ventana" };
+        showMi.Click += (_, _) =>
+        {
+            Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+        };
+        menu.Items.Add(showMi);
+
+        if (_vm.IsPlayerActive)
+        {
+            var ppMi = new MenuItem { Header = _isPaused ? "Reanudar reproducción" : "Pausar reproducción" };
+            ppMi.Click += async (_, _) => await _mpv.TogglePauseAsync();
+            menu.Items.Add(ppMi);
+        }
+
+        menu.Items.Add(new Separator());
+        var exitMi = new MenuItem { Header = "Salir" };
+        exitMi.Click += (_, _) => Close();
+        menu.Items.Add(exitMi);
+        menu.IsOpen = true;
+    }
+
+    private void MinimizeToTray_Click(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        ShowGlobalToast("Minimizado a la bandeja del sistema.");
+    }
+
+    private async void PlayDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { CommandParameter: DownloadedItem dl } && dl.ExistsOnDisk)
+        {
+            await PlayLocalFileAsync(dl.FilePath);
+        }
+    }
+
+    private void OpenDownloadsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(_vm.DownloadsDirectory);
+            System.Diagnostics.Process.Start("explorer.exe", _vm.DownloadsDirectory);
+        }
+        catch (Exception ex)
+        {
+            ShowGlobalToast($"No se pudo abrir la carpeta: {ex.Message}");
+        }
+    }
+
+    private async void AddToPlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        var item = (sender as FrameworkElement)?.Tag as BaseItemDto ?? _vm.DetailItem;
+        if (item is null) return;
+
+        try
+        {
+            var playlists = await _api.GetPlaylistsAsync(100);
+            var menu = new ContextMenu();
+            foreach (var pl in playlists)
+            {
+                var plId = pl.Id;
+                var plName = pl.Name;
+                var mi = new MenuItem { Header = $"📑  {plName}" };
+                mi.Click += async (_, _) => await _vm.AddItemToExistingPlaylistAsync(plId, plName, item);
+                menu.Items.Add(mi);
+            }
+
+            if (playlists.Count > 0) menu.Items.Add(new Separator());
+
+            var newMi = new MenuItem { Header = "➕  Nueva playlist..." };
+            newMi.Click += async (_, _) =>
+            {
+                var dlg = new Window
+                {
+                    Title = "Nueva playlist",
+                    Width = 340,
+                    Height = 160,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Owner = this,
+                    ResizeMode = ResizeMode.NoResize,
+                    Background = (System.Windows.Media.Brush)FindResource("BgCard")
+                };
+                var sp = new StackPanel { Margin = new Thickness(18) };
+                sp.Children.Add(new TextBlock
+                {
+                    Text = "Nombre de la playlist:",
+                    Foreground = (System.Windows.Media.Brush)FindResource("TextPrimary"),
+                    Margin = new Thickness(0, 0, 0, 8)
+                });
+                var tb = new TextBox { Style = (Style)FindResource("DarkTextBox"), Margin = new Thickness(0, 0, 0, 12) };
+                sp.Children.Add(tb);
+                var okBtn = new Button { Content = "Crear y añadir", Style = (Style)FindResource("PrimaryButton"), HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(14, 7, 14, 7) };
+                okBtn.Click += (_, _) => { dlg.DialogResult = true; dlg.Close(); };
+                sp.Children.Add(okBtn);
+                dlg.Content = sp;
+                tb.Focus();
+                if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(tb.Text))
+                {
+                    await _vm.AddItemToNewPlaylistAsync(tb.Text, item);
+                }
+            };
+            menu.Items.Add(newMi);
+
+            if (sender is FrameworkElement target)
+            {
+                menu.PlacementTarget = target;
+            }
+            menu.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShowGlobalToast($"Error cargando playlists: {ex.Message}");
+        }
+    }
+
     private void ThumbPrev_Click(object? sender, EventArgs e) => DockPrev_Click(this, new RoutedEventArgs());
     private void ThumbPlayPause_Click(object? sender, EventArgs e) => DockPlayPause_Click(this, new RoutedEventArgs());
     private void ThumbNext_Click(object? sender, EventArgs e) => DockNext_Click(this, new RoutedEventArgs());
@@ -481,6 +617,9 @@ public partial class MainWindow : Window
             ? $"{item.CardLine3} · {item.Name}"
             : item.CardLine2;
         _vm.MiniPosterUrl = item.PosterUrl;
+        _smtc.UpdateMetadata(item.DisplayTitle, item.SubtitleText, item.PosterUrl);
+        _smtc.UpdatePlaybackStatus(isPlaying: true, isActive: true);
+        _tray.UpdateTooltip($"Jellyfin — {item.DisplayTitle}");
         _vm.HasNextEpisode = false;
         _vm.MiniPlayPauseGlyph = "❚❚";
         ApplyFullPlayerLayout();
@@ -743,6 +882,8 @@ public partial class MainWindow : Window
     {
         _progressReportTimer.Stop();
         _upNextTimer.Stop();
+        _smtc.UpdatePlaybackStatus(isPlaying: false, isActive: false);
+        _tray.UpdateTooltip("Jellyfin Client");
         _overlay?.HideUpNext();
         _overlay?.HidePopups();
         _overlay?.Hide();
@@ -1740,6 +1881,9 @@ public partial class MainWindow : Window
         _vm.MiniTitle = name;
         _vm.MiniSubtitle = "Archivo local";
         _vm.MiniPosterUrl = null;
+        _smtc.UpdateMetadata(name, "Archivo local", null);
+        _smtc.UpdatePlaybackStatus(isPlaying: true, isActive: true);
+        _tray.UpdateTooltip($"Jellyfin — {name}");
         _vm.HasNextEpisode = false;
         _vm.HasPreviousEpisode = false;
         _vm.MiniPlayPauseGlyph = "❚❚";
@@ -1921,6 +2065,8 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
+        _smtc.Dispose();
+        _tray.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _progressReportTimer.Stop();
         _upNextTimer.Stop();

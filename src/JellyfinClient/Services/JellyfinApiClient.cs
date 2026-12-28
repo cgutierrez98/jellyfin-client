@@ -622,6 +622,48 @@ public sealed class JellyfinApiClient : IDisposable
         return items;
     }
 
+    public async Task<List<BaseItemDto>> GetPlaylistsAsync(int limit = 100, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName&SortOrder=Ascending&Limit={limit}&Fields=Overview,PrimaryImageAspectRatio";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
+    }
+
+    public async Task CreatePlaylistAsync(string name, string? initialItemId = null, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Playlists?Name={Uri.EscapeDataString(name)}&UserId={Uri.EscapeDataString(_userId)}";
+        if (!string.IsNullOrWhiteSpace(initialItemId))
+        {
+            url += $"&Ids={Uri.EscapeDataString(initialItemId)}";
+        }
+        using var _ = await _http.PostAsync(url, null, ct);
+    }
+
+    public async Task AddToPlaylistAsync(string playlistId, string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Playlists/{Uri.EscapeDataString(playlistId)}/Items?Ids={Uri.EscapeDataString(itemId)}&UserId={Uri.EscapeDataString(_userId)}";
+        using var _ = await _http.PostAsync(url, null, ct);
+    }
+
+    public async Task<(int Movies, int Episodes, double TotalHours)> GetWatchStatsAsync(CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url =
+            $"{_serverUrl}/Users/{_userId}/Items?Filters=IsPlayed&IncludeItemTypes=Movie,Episode&Recursive=true&Fields=RunTimeTicks&Limit=1000";
+        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
+        var items = result?.Items ?? new List<BaseItemDto>();
+        var movies = items.Count(i => i.IsMovie);
+        var episodes = items.Count(i => i.IsEpisode);
+        var ticks = items.Sum(i => i.RunTimeTicks ?? 0);
+        return (movies, episodes, TimeSpan.FromTicks(ticks).TotalHours);
+    }
+
     public async Task MarkFavoriteAsync(string itemId, CancellationToken ct = default)
     {
         EnsureAuthenticated();

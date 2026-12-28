@@ -266,6 +266,31 @@ public sealed class MpvController : IAsyncDisposable
         await SendCommandAsync("screenshot-to-file", filePath, "video");
         return filePath;
     }
+
+    public static string? GetMpvVersion(string? mpvPath)
+    {
+        if (string.IsNullOrWhiteSpace(mpvPath) || !File.Exists(mpvPath)) return null;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = mpvPath,
+                Arguments = "--version",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (p is null) return null;
+            var line = p.StandardOutput.ReadLine();
+            p.WaitForExit(1500);
+            return string.IsNullOrWhiteSpace(line) ? null : line.Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
     public Task ToggleMuteAsync() => SendCommandAsync("cycle", "mute");
     public Task StopPlaybackAsync() => SendCommandAsync("stop");
     public Task SetAudioTrackAsync(int trackId) => SendCommandAsync("set_property", "aid", trackId <= 0 ? "no" : trackId);

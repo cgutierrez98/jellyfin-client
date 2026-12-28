@@ -509,6 +509,12 @@
                                 Command="{Binding LoadHomeCommand}"
                                 Margin="0,0,4,0"/>
                         <Button Style="{StaticResource DockIconBtn}"
+                                Content="⤓"
+                                FontSize="14"
+                                ToolTip="Minimizar a la bandeja del sistema"
+                                Click="MinimizeToTray_Click"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource DockIconBtn}"
                                 Content="⚙"
                                 FontSize="16"
                                 ToolTip="Ajustes"
@@ -628,6 +634,36 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsCollectionsActive}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
+                                                <Setter Property="BorderBrush" Value="#E50914"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="📑   Playlists"
+                                    Command="{Binding LoadPlaylistsCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaylistsActive}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
+                                                <Setter Property="BorderBrush" Value="#E50914"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="⬇   Descargas"
+                                    Command="{Binding OpenDownloadsCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SideNavBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDownloadsActive}" Value="True">
                                                 <Setter Property="Background" Value="{DynamicResource NavActiveBg}"/>
                                                 <Setter Property="BorderBrush" Value="#E50914"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
@@ -1046,6 +1082,102 @@
                         </ScrollViewer>
                     </DockPanel>
 
+                    <!-- PLAYLISTS VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Playlists}"
+                               Margin="28,18,28,0">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Playlists"
+                                   FontSize="22"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   Margin="0,0,0,18"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                            <Grid>
+                                <ItemsControl ItemsSource="{Binding PlaylistsItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="Aún no tienes playlists. Usa «📑 Playlist» desde la ficha de cualquier película o episodio."
+                                           Foreground="{DynamicResource TextMuted}"
+                                           FontSize="14"
+                                           Margin="0,24,0,0"
+                                           Visibility="{Binding PlaylistsItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- DOWNLOADS (OFFLINE) VIEW -->
+                    <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Downloads}"
+                               Margin="28,18,28,0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+                            <TextBlock Text="Descargas (sin conexión)"
+                                       FontSize="22"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       VerticalAlignment="Center"/>
+                            <Button DockPanel.Dock="Right"
+                                    Content="Abrir carpeta"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="12,6"
+                                    FontSize="12"
+                                    Click="OpenDownloadsFolder_Click"/>
+                        </DockPanel>
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="{Binding DownloadProgressText}"
+                                   Foreground="{StaticResource Accent}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,12"
+                                   Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                            <Grid>
+                                <ItemsControl ItemsSource="{Binding DownloadedItems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource BgCard}"
+                                                    BorderBrush="{DynamicResource Divider}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="16,12"
+                                                    Margin="0,0,0,8">
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SizeText}" Foreground="{DynamicResource TextMuted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                                        <Button Content="▶  Reproducir"
+                                                                Style="{StaticResource NetflixPlayButton}"
+                                                                Padding="12,6"
+                                                                FontSize="12"
+                                                                Margin="0,0,8,0"
+                                                                CommandParameter="{Binding}"
+                                                                Click="PlayDownload_Click"/>
+                                                        <Button Content="Eliminar"
+                                                                Style="{StaticResource SecondaryButton}"
+                                                                Padding="10,6"
+                                                                FontSize="12"
+                                                                Command="{Binding DataContext.DeleteDownloadCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding}"/>
+                                                    </StackPanel>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextPrimary}" FontSize="14.5" FontWeight="Bold"/>
+                                                        <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="No hay descargas guardadas. Pulsa «⬇ Descargar» en la ficha de cualquier película o episodio."
+                                           Foreground="{DynamicResource TextMuted}"
+                                           FontSize="14"
+                                           Margin="0,24,0,0"
+                                           Visibility="{Binding DownloadedItems.Count, Converter={StaticResource EqToVis}, ConverterParameter=0}"/>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
+
                     <!-- SEARCH VIEW -->
                     <DockPanel Visibility="{Binding CurrentPage, Converter={StaticResource EqToVis}, ConverterParameter=Search}"
                                Margin="28,18,28,0">
@@ -1227,8 +1359,21 @@
                                                     CommandParameter="{Binding}"/>
                                             <Button Content="➕  Cola"
                                                     Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,0"
                                                     ToolTip="Añadir a la cola de reproducción"
                                                     Command="{Binding DataContext.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="📑  Playlist"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,0"
+                                                    Tag="{Binding}"
+                                                    ToolTip="Añadir a una playlist"
+                                                    Click="AddToPlaylist_Click"/>
+                                            <Button Content="⬇  Descargar"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    ToolTip="Descargar para ver sin conexión"
+                                                    Visibility="{Binding DataContext.IsDetailDownloadable, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.DownloadItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
                                         </StackPanel>
                                     </StackPanel>
@@ -1534,7 +1679,9 @@
                             <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22">
                                 <StackPanel>
                                     <TextBlock Text="Motor de vídeo (mpv integrado)" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                                    <TextBlock Text="{Binding MpvStatusText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                                    <TextBlock Text="{Binding MpvStatusText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding MpvVersionText}" FontSize="11.5" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,14"
+                                               Visibility="{Binding MpvVersionText, Converter={StaticResource NullToVis}}"/>
                                     <Grid Margin="0,0,0,14">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -1565,6 +1712,13 @@
                                                FontSize="12"
                                                Margin="0,10,0,0"
                                                Visibility="{Binding StatusMessage, Converter={StaticResource NullToVis}}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Estadísticas de visionado" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding WatchStatsSummary}" FontSize="13" Foreground="{DynamicResource TextSecondary}"/>
                                 </StackPanel>
                             </Border>
 

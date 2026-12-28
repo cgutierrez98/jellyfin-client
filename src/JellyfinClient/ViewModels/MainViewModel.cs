@@ -18,9 +18,11 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly JellyfinApiClient _api;
     private readonly SessionStore _sessionStore;
     private readonly UpdateService _updateService = new();
+    private readonly DownloadService _downloadService = new();
     private readonly Stack<string> _pageHistory = new();
     private CancellationTokenSource? _searchCts;
     private UpdateInfo? _pendingUpdate;
+    private string? _cachedMpvVersion;
 
     public MainViewModel(JellyfinApiClient api, SessionStore sessionStore)
     {
@@ -71,6 +73,8 @@ public sealed partial class MainViewModel : ObservableObject
     public RangeObservableCollection<BaseItemDto> RecentlyPlayedItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> FavoritesItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> CollectionsItems { get; } = new();
+    public RangeObservableCollection<BaseItemDto> PlaylistsItems { get; } = new();
+    public RangeObservableCollection<DownloadedItem> DownloadedItems { get; } = new();
     public ObservableCollection<LatestShelf> LatestShelves { get; } = new();
     public RangeObservableCollection<BaseItemDto> LibraryItems { get; } = new();
     public RangeObservableCollection<string> LibraryGenres { get; } = new() { "Todos" };
@@ -120,13 +124,18 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsHomeActive => string.Equals(CurrentPage, "Home", StringComparison.OrdinalIgnoreCase);
     public bool IsFavoritesActive => string.Equals(CurrentPage, "Favorites", StringComparison.OrdinalIgnoreCase);
     public bool IsCollectionsActive => string.Equals(CurrentPage, "Collections", StringComparison.OrdinalIgnoreCase);
+    public bool IsPlaylistsActive => string.Equals(CurrentPage, "Playlists", StringComparison.OrdinalIgnoreCase);
+    public bool IsDownloadsActive => string.Equals(CurrentPage, "Downloads", StringComparison.OrdinalIgnoreCase);
     public bool IsDetailEpisode => DetailItem is { IsEpisode: true } && !string.IsNullOrWhiteSpace(DetailItem.SeriesId);
+    public bool IsDetailDownloadable => DetailItem is { IsMovie: true } or { IsEpisode: true };
 
     partial void OnCurrentPageChanged(string value)
     {
         OnPropertyChanged(nameof(IsHomeActive));
         OnPropertyChanged(nameof(IsFavoritesActive));
         OnPropertyChanged(nameof(IsCollectionsActive));
+        OnPropertyChanged(nameof(IsPlaylistsActive));
+        OnPropertyChanged(nameof(IsDownloadsActive));
         if (!string.Equals(value, "Library", StringComparison.OrdinalIgnoreCase))
         {
             SelectedLibraryId = string.Empty;
@@ -140,6 +149,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnDetailItemChanged(BaseItemDto? value)
     {
         OnPropertyChanged(nameof(IsDetailEpisode));
+        OnPropertyChanged(nameof(IsDetailDownloadable));
     }
 
     // Docked Bottom Bar (persistent player bar)
@@ -152,6 +162,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _hasPreviousEpisode;
     [ObservableProperty] private bool _canUndoRemove;
     [ObservableProperty] private string _cacheSummaryText = string.Empty;
+    [ObservableProperty] private string _watchStatsSummary = "Cargando estadísticas...";
+    [ObservableProperty] private string _mpvVersionText = string.Empty;
+    [ObservableProperty] private bool _isDownloading;
+    [ObservableProperty] private string _downloadProgressText = string.Empty;
     [ObservableProperty] private string _currentVersionLabel = "v1.0.0";
     [ObservableProperty] private string _gitHubRepoInput = string.Empty;
     [ObservableProperty] private string _selectedTheme = ThemeService.DarkTheme;
@@ -318,6 +332,22 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsMpvFound = true;
             MpvStatusText = $"mpv listo: {path}";
+            if (_cachedMpvVersion is null)
+            {
+                _ = Task.Run(() =>
+                {
+                    var ver = MpvController.GetMpvVersion(path);
+                    if (!string.IsNullOrWhiteSpace(ver))
+                    {
+                        _cachedMpvVersion = ver;
+                        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => MpvVersionText = ver);
+                    }
+                });
+            }
+            else
+            {
+                MpvVersionText = _cachedMpvVersion;
+            }
         }
         else
         {
@@ -1299,6 +1329,111 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public async Task LoadPlaylistsAsync()
+    {
+        if (!IsAuthenticated) return;
+        NavigateTo("Playlists");
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var items = await _api.GetPlaylistsAsync(100);
+            PlaylistsItems.ReplaceAll(items);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error cargando playlists: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task AddItemToNewPlaylistAsync(string playlistName, BaseItemDto item)
+    {
+        if (string.IsNullOrWhiteSpace(playlistName)) return;
+        try
+        {
+            await _api.CreatePlaylistAsync(playlistName.Trim(), item.Id);
+            StatusMessage = $"Playlist «{playlistName.Trim()}» creada con «{item.CardTitle}».";
+            var items = await _api.GetPlaylistsAsync(100);
+            PlaylistsItems.ReplaceAll(items);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo crear la playlist: {ex.Message}";
+        }
+    }
+
+    public async Task AddItemToExistingPlaylistAsync(string playlistId, string playlistName, BaseItemDto item)
+    {
+        try
+        {
+            await _api.AddToPlaylistAsync(playlistId, item.Id);
+            StatusMessage = $"«{item.CardTitle}» añadido a «{playlistName}».";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo añadir a la playlist: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public void OpenDownloads()
+    {
+        DownloadedItems.ReplaceAll(_downloadService.LoadAll());
+        NavigateTo("Downloads");
+    }
+
+    public string DownloadsDirectory => _downloadService.DownloadsDirectory;
+
+    [RelayCommand]
+    public async Task DownloadItemAsync(BaseItemDto? item)
+    {
+        var target = item ?? DetailItem;
+        if (target is null || (!target.IsMovie && !target.IsEpisode)) return;
+        if (IsDownloading)
+        {
+            StatusMessage = "Ya hay una descarga en curso.";
+            return;
+        }
+
+        IsDownloading = true;
+        DownloadProgressText = "Preparando descarga...";
+        try
+        {
+            var full = await _api.GetItemAsync(target.Id);
+            var source = full.MediaSources.FirstOrDefault();
+            var url = _api.GetDirectPlayUrl(full.Id, source?.Id);
+            var ext = source?.Container ?? "mkv";
+            var progress = new Progress<double>(pct => DownloadProgressText = $"Descargando «{full.DisplayTitle}»: {pct:0}%");
+
+            await _downloadService.DownloadAsync(full, url, ext, progress);
+            DownloadedItems.ReplaceAll(_downloadService.LoadAll());
+            StatusMessage = $"✓ Descarga completada: {full.DisplayTitle}";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error en descarga: {ex.Message}";
+        }
+        finally
+        {
+            IsDownloading = false;
+            DownloadProgressText = string.Empty;
+        }
+    }
+
+    [RelayCommand]
+    public void DeleteDownload(DownloadedItem? item)
+    {
+        if (item is null) return;
+        _downloadService.Delete(item);
+        DownloadedItems.ReplaceAll(_downloadService.LoadAll());
+        StatusMessage = $"Descarga eliminada: {item.Title}";
+    }
+
+    [RelayCommand]
     public void OpenSettings()
     {
         RefreshMpvStatus();
@@ -1312,7 +1447,22 @@ public sealed partial class MainViewModel : ObservableObject
             : Session.GitHubRepo;
         SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
         RefreshSavedAccounts();
+        _ = LoadWatchStatsAsync();
         NavigateTo("Settings");
+    }
+
+    private async Task LoadWatchStatsAsync()
+    {
+        if (!IsAuthenticated) return;
+        try
+        {
+            var (movies, episodes, hours) = await _api.GetWatchStatsAsync();
+            WatchStatsSummary = $"{movies} películas vistas · {episodes} episodios vistos · {hours:0.0} h totales";
+        }
+        catch
+        {
+            WatchStatsSummary = "No disponible en este momento.";
+        }
     }
 
     [RelayCommand]
