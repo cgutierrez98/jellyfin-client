@@ -13,6 +13,24 @@ public static class CachedImage
     private const int EvictBatchSize = 70;
     private static readonly ConcurrentDictionary<string, BitmapImage> MemoryCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentQueue<string> InsertionOrder = new();
+    private static readonly System.Windows.Media.Animation.DoubleAnimation SharedFadeIn = CreateSharedFadeIn();
+
+    private static System.Windows.Media.Animation.DoubleAnimation CreateSharedFadeIn()
+    {
+        var ease = new System.Windows.Media.Animation.CubicEase
+        {
+            EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+        };
+        ease.Freeze();
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = ease,
+            FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop
+        };
+        System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(anim, 60);
+        anim.Freeze();
+        return anim;
+    }
 
     public static readonly DependencyProperty SourceUrlProperty =
         DependencyProperty.RegisterAttached(
@@ -98,16 +116,12 @@ public static class CachedImage
                 if (string.Equals(GetSourceUrl(image), url, StringComparison.Ordinal))
                 {
                     image.BeginAnimation(UIElement.OpacityProperty, null);
-                    image.Opacity = 0;
+                    image.Opacity = 1;
                     image.Source = bitmap;
-                    var fadeIn = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+                    if (SystemParameters.ClientAreaAnimation)
                     {
-                        EasingFunction = new System.Windows.Media.Animation.CubicEase
-                        {
-                            EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
-                        }
-                    };
-                    image.BeginAnimation(UIElement.OpacityProperty, fadeIn);
+                        image.BeginAnimation(UIElement.OpacityProperty, SharedFadeIn);
+                    }
                 }
             }
         }

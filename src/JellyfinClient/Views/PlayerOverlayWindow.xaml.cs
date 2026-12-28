@@ -12,6 +12,24 @@ public partial class PlayerOverlayWindow : Window
 {
     private static readonly double[] SpeedOptions = [0.75, 1.0, 1.25, 1.5, 2.0];
 
+    private static readonly CubicEase SharedCubicOut = CreateFrozenCubicOut();
+    private static readonly SolidColorBrush AccentBorderBrush = CreateFrozenBrush(Color.FromRgb(0xE5, 0x09, 0x14));
+    private static readonly SolidColorBrush SubtleBorderBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+
+    private static CubicEase CreateFrozenCubicOut()
+    {
+        var e = new CubicEase { EasingMode = EasingMode.EaseOut };
+        e.Freeze();
+        return e;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
     private readonly DispatcherTimer _hideTimer;
     private readonly DispatcherTimer _toastTimer;
     private bool _isDraggingSeek;
@@ -76,14 +94,23 @@ public partial class PlayerOverlayWindow : Window
         _toastTimer.Tick += (_, _) =>
         {
             _toastTimer.Stop();
-            var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220))
+            if (!SystemParameters.ClientAreaAnimation)
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                ToastBadge.Opacity = 0;
+                ToastBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(190))
+            {
+                EasingFunction = SharedCubicOut,
+                FillBehavior = FillBehavior.Stop
             };
             fadeOut.Completed += (_, _) =>
             {
-                if (ToastBadge.Opacity < 0.05) ToastBadge.Visibility = Visibility.Collapsed;
+                ToastBadge.Opacity = 0;
+                ToastBadge.Visibility = Visibility.Collapsed;
             };
+            ToastBadge.Opacity = 0;
             ToastBadge.BeginAnimation(OpacityProperty, fadeOut);
         };
 
@@ -214,18 +241,32 @@ public partial class PlayerOverlayWindow : Window
         _toastTimer.Start();
     }
 
-    private static void AnimateFadeSlideIn(UIElement element, TranslateTransform? transform = null, double fromY = 10, int durationMs = 160)
+    private static void AnimateFadeSlideIn(UIElement element, TranslateTransform? transform = null, double fromY = 10, int durationMs = 150)
     {
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
-        if (transform is not null)
+        element.BeginAnimation(OpacityProperty, null);
+        element.Opacity = 1;
+        var tt = transform ?? element.RenderTransform as TranslateTransform;
+        if (tt is not null)
         {
-            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, null);
+            tt.Y = 0;
         }
-        else if (element.RenderTransform is TranslateTransform tt)
+
+        if (!SystemParameters.ClientAreaAnimation)
         {
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease });
+            return;
         }
+
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(durationMs))
+        {
+            EasingFunction = SharedCubicOut,
+            FillBehavior = FillBehavior.Stop
+        });
+        tt?.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, TimeSpan.FromMilliseconds(durationMs))
+        {
+            EasingFunction = SharedCubicOut,
+            FillBehavior = FillBehavior.Stop
+        });
     }
 
     private static void TogglePopupAnimated(UIElement target, params UIElement[] others)
@@ -538,9 +579,12 @@ public partial class PlayerOverlayWindow : Window
             return;
         }
 
-        var duration = TimeSpan.FromMilliseconds(visible ? 160 : 240);
+        var duration = TimeSpan.FromMilliseconds(visible ? 150 : 210);
+        var fromOpacity = TopBar.Opacity;
         var targetOpacity = visible ? 1.0 : 0.0;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        TopBar.BeginAnimation(OpacityProperty, null);
+        BottomBar.BeginAnimation(OpacityProperty, null);
 
         if (visible)
         {
@@ -548,8 +592,33 @@ public partial class PlayerOverlayWindow : Window
             BottomBar.Visibility = Visibility.Visible;
         }
 
-        var topAnim = new DoubleAnimation(targetOpacity, duration) { EasingFunction = ease };
-        var botAnim = new DoubleAnimation(targetOpacity, duration) { EasingFunction = ease };
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            TopBar.Opacity = targetOpacity;
+            BottomBar.Opacity = targetOpacity;
+            if (!visible)
+            {
+                TopBar.Visibility = Visibility.Collapsed;
+                BottomBar.Visibility = Visibility.Collapsed;
+                SeekHoverTip.Visibility = Visibility.Collapsed;
+            }
+            Cursor = visible ? Cursors.Arrow : Cursors.None;
+            return;
+        }
+
+        TopBar.Opacity = targetOpacity;
+        BottomBar.Opacity = targetOpacity;
+
+        var topAnim = new DoubleAnimation(fromOpacity, targetOpacity, duration)
+        {
+            EasingFunction = SharedCubicOut,
+            FillBehavior = FillBehavior.Stop
+        };
+        var botAnim = new DoubleAnimation(fromOpacity, targetOpacity, duration)
+        {
+            EasingFunction = SharedCubicOut,
+            FillBehavior = FillBehavior.Stop
+        };
         if (!visible)
         {
             botAnim.Completed += (_, _) =>
@@ -743,26 +812,42 @@ public partial class PlayerOverlayWindow : Window
     private void Expand_Click(object sender, RoutedEventArgs e) => ExpandRequested?.Invoke();
     private void MiniOverlay_MouseEnter(object sender, MouseEventArgs e)
     {
+        MiniControls.BeginAnimation(OpacityProperty, null);
+        MiniControls.Opacity = 1;
         MiniControls.Visibility = Visibility.Visible;
-        MiniControls.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(140))
+        if (SystemParameters.ClientAreaAnimation)
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
-        MiniFrameBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x09, 0x14));
+            MiniControls.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130))
+            {
+                EasingFunction = SharedCubicOut,
+                FillBehavior = FillBehavior.Stop
+            });
+        }
+        MiniFrameBorder.BorderBrush = AccentBorderBrush;
     }
 
     private void MiniOverlay_MouseLeave(object sender, MouseEventArgs e)
     {
-        var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))
+        MiniControls.BeginAnimation(OpacityProperty, null);
+        MiniControls.Opacity = 0;
+        if (!SystemParameters.ClientAreaAnimation)
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        fadeOut.Completed += (_, _) =>
+            MiniControls.Visibility = Visibility.Collapsed;
+        }
+        else
         {
-            if (MiniControls.Opacity < 0.05) MiniControls.Visibility = Visibility.Collapsed;
-        };
-        MiniControls.BeginAnimation(OpacityProperty, fadeOut);
-        MiniFrameBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+            var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160))
+            {
+                EasingFunction = SharedCubicOut,
+                FillBehavior = FillBehavior.Stop
+            };
+            fadeOut.Completed += (_, _) =>
+            {
+                if (MiniControls.Opacity < 0.05) MiniControls.Visibility = Visibility.Collapsed;
+            };
+            MiniControls.BeginAnimation(OpacityProperty, fadeOut);
+        }
+        MiniFrameBorder.BorderBrush = SubtleBorderBrush;
     }
     private void MiniOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
