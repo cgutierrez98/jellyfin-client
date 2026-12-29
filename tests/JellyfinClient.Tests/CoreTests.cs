@@ -298,6 +298,19 @@ public class CoreTests
         Assert.Equal(expected, ThemeService.ResolveTheme(input, systemLight));
     }
 
+    [Theory]
+    [InlineData("Classic", "Classic")]
+    [InlineData("Sapphire", "Sapphire")]
+    [InlineData("Cyan", "Cyan")]
+    [InlineData("Amethyst", "Amethyst")]
+    [InlineData("sapphire", "Sapphire")]
+    [InlineData("invalid", "Classic")]
+    [InlineData(null, "Classic")]
+    public void ThemeService_NormalizeSkin_HandlesAllSkins(string? input, string expected)
+    {
+        Assert.Equal(expected, ThemeService.NormalizeSkin(input));
+    }
+
     [Fact]
     public void SessionStore_PersistsSavedAccounts_And_SeriesTrackLangPrefs()
     {

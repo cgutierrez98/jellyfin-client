@@ -53,6 +53,78 @@
         </TaskbarItemInfo>
     </Window.TaskbarItemInfo>
     <Window.Resources>
+        <DataTemplate x:Key="LandscapeCardTemplate">
+            <Button Style="{StaticResource PosterCardButton}"
+                    Width="280"
+                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                    CommandParameter="{Binding}">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="▶  Reproducir / Reanudar"
+                                  Command="{Binding PlacementTarget.Tag.PlayItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="↺  Desde el inicio"
+                                  Command="{Binding PlacementTarget.Tag.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="➕  Añadir a la cola"
+                                  Command="{Binding PlacementTarget.Tag.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <Separator/>
+                        <MenuItem Header="{Binding FavoriteMenuLabel}"
+                                  Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                        <MenuItem Header="{Binding PlayedButtonLabel}"
+                                  Command="{Binding PlacementTarget.Tag.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding}"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel>
+                    <Grid Height="158" Background="{DynamicResource CardPlaceholderBg}">
+                        <TextBlock Text="▶" FontSize="26" Foreground="{DynamicResource CardPlaceholderFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Image controls:CachedImage.SourceUrl="{Binding BackdropUrl}"
+                               controls:CachedImage.DecodeWidth="480"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="Linear"/>
+                        <Image controls:CachedImage.SourceUrl="{Binding PosterUrl}"
+                               controls:CachedImage.DecodeWidth="320"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="Linear"
+                               Visibility="{Binding BackdropUrl, Converter={StaticResource NullToVis}}"/>
+                        <!-- Watched badge -->
+                        <Border HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Width="22" Height="22"
+                                Margin="6,6,0,0"
+                                CornerRadius="11"
+                                Background="#CC141414"
+                                BorderBrush="#AA46D369"
+                                BorderThickness="1.2"
+                                IsHitTestVisible="False"
+                                Visibility="{Binding IsPlayed, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="✓" Foreground="#46D369" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <!-- Progress bar -->
+                        <Border VerticalAlignment="Bottom" Height="3.5" Background="#99000000"
+                                Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}">
+                            <Border HorizontalAlignment="Left" Background="{DynamicResource Accent}">
+                                <Border.Width>
+                                    <MultiBinding Converter="{StaticResource PctToWidth}">
+                                        <Binding Path="ProgressPercent"/>
+                                        <Binding Path="ActualWidth" RelativeSource="{RelativeSource AncestorType=Border}"/>
+                                    </MultiBinding>
+                                </Border.Width>
+                            </Border>
+                        </Border>
+                    </Grid>
+                    <StackPanel Margin="9,6,9,8">
+                        <TextBlock Text="{Binding CardTitle}" Foreground="{DynamicResource TextPrimary}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CardLine2}" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
         <DataTemplate x:Key="PosterCardTemplate">
             <Button Style="{StaticResource PosterCardButton}"
                     Width="{Binding DataContext.PosterWidth, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -468,6 +540,7 @@
                                 Margin="0,0,6,0"
                                 RenderTransformOrigin="0.5,0.5"
                                 ToolTip="Mostrar u ocultar menú lateral"
+                                Visibility="{Binding IsClassicSkin, Converter={StaticResource BoolToVis}}"
                                 Command="{Binding ToggleSidebarCommand}">
                             <Button.RenderTransform>
                                 <RotateTransform x:Name="SidebarToggleRotate" Angle="0"/>
@@ -490,6 +563,17 @@
                                 ToolTip="Atrás"
                                 IsEnabled="{Binding CanNavigateBack}"
                                 Command="{Binding NavigateBackCommand}"/>
+                        <!-- Horizontal Top Tabs Navigation (Sapphire / Cyan / Amethyst skins) -->
+                        <StackPanel Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    Margin="12,0,0,0"
+                                    Visibility="{Binding UsesTopTabsNav, Converter={StaticResource BoolToVis}}">
+                            <Button Style="{StaticResource TopNavButton}" Content="Inicio" FontSize="13" Padding="9,6" Command="{Binding LoadHomeCommand}"/>
+                            <Button Style="{StaticResource TopNavButton}" Content="Lista" FontSize="13" Padding="9,6" Command="{Binding LoadFavoritesCommand}"/>
+                            <Button Style="{StaticResource TopNavButton}" Content="Colecciones" FontSize="13" Padding="9,6" Command="{Binding LoadCollectionsCommand}"/>
+                            <Button Style="{StaticResource TopNavButton}" Content="Playlists" FontSize="13" Padding="9,6" Command="{Binding LoadPlaylistsCommand}"/>
+                            <Button Style="{StaticResource TopNavButton}" Content="Descargas" FontSize="13" Padding="9,6" Command="{Binding OpenDownloadsCommand}"/>
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- Right: Update Badge + Refresh + Settings + Avatar -->
@@ -849,10 +933,10 @@
                                 <Border Width="166" Height="246" CornerRadius="6" Background="{DynamicResource CardPlaceholderBg}" Margin="0,0,12,16"/>
                             </WrapPanel>
 
-                            <!-- Panoramic Hero Banner -->
-                            <Border CornerRadius="10"
-                                    Height="290"
-                                    Margin="0,0,0,26"
+                            <!-- Panoramic Hero Banner (adapts height, radius and alignment to active Skin) -->
+                            <Border CornerRadius="{DynamicResource HeroCornerRadius}"
+                                    Height="{DynamicResource HeroHeight}"
+                                    Margin="0,0,0,22"
                                     ClipToBounds="True"
                                     Background="{DynamicResource BgCard}"
                                     BorderBrush="{DynamicResource Divider}"
@@ -873,11 +957,23 @@
                                             </LinearGradientBrush>
                                         </Rectangle.Fill>
                                     </Rectangle>
-                                    <StackPanel VerticalAlignment="Center" MaxWidth="560" HorizontalAlignment="Left" Margin="32,0">
+                                    <StackPanel VerticalAlignment="Center" MaxWidth="580" Margin="32,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="HorizontalAlignment" Value="Left"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsHeroCentered, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                                        <Setter Property="VerticalAlignment" Value="Bottom"/>
+                                                        <Setter Property="Margin" Value="0,0,0,26"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
                                         <TextBlock Text="DESTACADO"
                                                    FontSize="10.5"
                                                    FontWeight="Bold"
-                                                   Foreground="#E50914"
+                                                   Foreground="{DynamicResource Accent}"
                                                    Margin="0,0,0,6"/>
                                         <TextBlock Text="{Binding DisplayTitle}"
                                                    FontSize="28"
@@ -931,6 +1027,35 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
+
+                            <!-- Library Hubs Row (shown on Sapphire skin) -->
+                            <ItemsControl ItemsSource="{Binding Libraries}"
+                                          Margin="0,0,0,24"
+                                          Visibility="{Binding ShowLibraryHubs, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Rows="1"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Margin="0,0,12,0"
+                                                Height="78"
+                                                Style="{StaticResource PosterCardButton}"
+                                                Command="{Binding DataContext.OpenLibraryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}">
+                                            <Grid Background="{DynamicResource BgCard}">
+                                                <TextBlock Text="{Binding Name}"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           FontSize="16"
+                                                           FontWeight="Bold"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
 
                             <!-- Continuar viendo (Resume + Next Up) -->
                             <StackPanel Margin="0,0,0,26">
@@ -989,7 +1114,17 @@
                                                           HorizontalScrollBarVisibility="Hidden"
                                                           VerticalScrollBarVisibility="Disabled"
                                                           PreviewMouseWheel="Shelf_PreviewMouseWheel">
-                                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                                <ItemsControl ItemsSource="{Binding Items}">
+                                                    <ItemsControl.Style>
+                                                        <Style TargetType="ItemsControl">
+                                                            <Setter Property="ItemTemplate" Value="{StaticResource PosterCardTemplate}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding DataContext.UseLandscapeCards, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                                    <Setter Property="ItemTemplate" Value="{StaticResource LandscapeCardTemplate}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ItemsControl.Style>
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
                                                             <StackPanel Orientation="Horizontal"/>
@@ -1882,18 +2017,38 @@
                             <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,0,0,16">
                                 <StackPanel>
                                     <TextBlock Text="Apariencia" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                                    <TextBlock Text="Tema de la interfaz (el reproductor de vídeo siempre permanece oscuro)." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12"/>
-                                    <ComboBox x:Name="ThemeCombo"
-                                              Width="200"
-                                              Height="34"
-                                              HorizontalAlignment="Left"
-                                              SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
-                                              SelectedValuePath="Tag"
-                                              SelectionChanged="ThemeCombo_SelectionChanged">
-                                        <ComboBoxItem Content="Oscuro" Tag="Dark"/>
-                                        <ComboBoxItem Content="Claro" Tag="Light"/>
-                                        <ComboBoxItem Content="Sistema (Windows)" Tag="System"/>
-                                    </ComboBox>
+                                    <TextBlock Text="Tema y diseño (skin) de la interfaz. El reproductor de vídeo siempre permanece oscuro." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Tema" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="ThemeCombo"
+                                                      Width="180"
+                                                      Height="34"
+                                                      HorizontalAlignment="Left"
+                                                      SelectedValue="{Binding SelectedTheme, Mode=TwoWay}"
+                                                      SelectedValuePath="Tag"
+                                                      SelectionChanged="ThemeCombo_SelectionChanged">
+                                                <ComboBoxItem Content="Oscuro" Tag="Dark"/>
+                                                <ComboBoxItem Content="Claro" Tag="Light"/>
+                                                <ComboBoxItem Content="Sistema (Windows)" Tag="System"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="Skin (diseño y distribución)" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="SkinCombo"
+                                                      Width="240"
+                                                      Height="34"
+                                                      HorizontalAlignment="Left"
+                                                      SelectedValue="{Binding SelectedSkin, Mode=TwoWay}"
+                                                      SelectedValuePath="Tag"
+                                                      SelectionChanged="SkinCombo_SelectionChanged">
+                                                <ComboBoxItem Content="Clásica (Lateral + Pósters)" Tag="Classic"/>
+                                                <ComboBoxItem Content="Zafiro (Hubs + Ancho completo)" Tag="Sapphire"/>
+                                                <ComboBoxItem Content="Cian (Escaparate 16:9)" Tag="Cyan"/>
+                                                <ComboBoxItem Content="Amatista (Editorial + Píldoras)" Tag="Amethyst"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 

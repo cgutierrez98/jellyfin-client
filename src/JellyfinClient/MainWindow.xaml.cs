@@ -123,7 +123,20 @@ public partial class MainWindow : Window
             }
             else if (e.PropertyName == nameof(MainViewModel.IsSidebarVisible))
             {
-                AnimateSidebarToggle(_vm.IsSidebarVisible);
+                if (_vm.UsesTopTabsNav)
+                {
+                    CancelActiveSidebarAnimation();
+                    SidebarColumn.Width = new GridLength(0);
+                    SidebarBorder.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    AnimateSidebarToggle(_vm.IsSidebarVisible);
+                }
+            }
+            else if (e.PropertyName == nameof(MainViewModel.UsesTopTabsNav))
+            {
+                ApplyNavLayoutForSkin();
             }
         };
 
@@ -276,8 +289,10 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        ThemeService.ApplyTheme(_vm.Session.Theme, this);
+        ThemeService.ApplyTheme(_vm.Session.Theme, _vm.Session.Skin, this);
+        ApplyNavLayoutForSkin();
         ApplyWindowTaskbarIcon();
+        _ = Task.Run(UpdateService.CleanupOldInstallers);
         _tray.RestoreRequested += () => Dispatcher.BeginInvoke(() =>
         {
             Show();
@@ -412,12 +427,29 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ApplyNavLayoutForSkin()
+    {
+        CancelActiveSidebarAnimation();
+        if (_vm.UsesTopTabsNav)
+        {
+            SidebarColumn.Width = new GridLength(0);
+            SidebarBorder.Visibility = Visibility.Collapsed;
+        }
+        else if (!_vm.IsPlayerActive || _isMiniPlayer)
+        {
+            var show = _vm.IsSidebarVisible;
+            SidebarColumn.Width = new GridLength(show ? 204 : 0);
+            SidebarBorder.Opacity = show ? 1 : 0;
+            SidebarBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private void SystemEvents_UserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
         if (e.Category == Microsoft.Win32.UserPreferenceCategory.General &&
             string.Equals(_vm.SelectedTheme, ThemeService.SystemTheme, StringComparison.OrdinalIgnoreCase))
         {
-            Dispatcher.BeginInvoke(() => ThemeService.ApplyTheme(ThemeService.SystemTheme, this));
+            Dispatcher.BeginInvoke(() => ThemeService.ApplyTheme(ThemeService.SystemTheme, _vm.SelectedSkin, this));
         }
     }
 
@@ -2387,6 +2419,15 @@ public partial class MainWindow : Window
         if (sender is ComboBox { SelectedItem: ComboBoxItem { Tag: string theme } })
         {
             _vm.SelectedTheme = theme;
+        }
+    }
+
+    private void SkinCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_vm is null) return;
+        if (sender is ComboBox { SelectedItem: ComboBoxItem { Tag: string skin } })
+        {
+            _vm.SelectedSkin = skin;
         }
     }
 

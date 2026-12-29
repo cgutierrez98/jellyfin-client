@@ -193,6 +193,22 @@ public sealed class UpdateService : IDisposable
         });
     }
 
+    public static void CleanupOldInstallers()
+    {
+        try
+        {
+            var tempDir = Path.GetTempPath();
+            foreach (var file in Directory.EnumerateFiles(tempDir, "JellyfinClient-Setup-*.msi*"))
+            {
+                try { File.Delete(file); } catch { /* Ignore locked or in-use files. */ }
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup only.
+        }
+    }
+
     public void Dispose() => _http.Dispose();
 
     private sealed class GitHubReleaseDto

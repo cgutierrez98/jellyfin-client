@@ -21,6 +21,7 @@ public sealed class SessionData
     public List<string> HiddenContinueWatchingIds { get; set; } = new();
     public string? GitHubRepo { get; set; } = Services.UpdateService.DefaultGitHubRepo;
     public string Theme { get; set; } = Services.ThemeService.DarkTheme;
+    public string Skin { get; set; } = Services.ThemeService.ClassicSkin;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

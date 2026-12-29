@@ -44,6 +44,7 @@ public sealed partial class MainViewModel : ObservableObject
             ? UpdateService.DefaultGitHubRepo
             : Session.GitHubRepo;
         SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
+        SelectedSkin = ThemeService.NormalizeSkin(Session.Skin);
         RefreshSavedAccounts();
         CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
         RefreshMpvStatus();
@@ -183,6 +184,16 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _currentVersionLabel = "v1.0.0";
     [ObservableProperty] private string _gitHubRepoInput = string.Empty;
     [ObservableProperty] private string _selectedTheme = ThemeService.DarkTheme;
+    [ObservableProperty] private string _selectedSkin = ThemeService.ClassicSkin;
+
+    public bool IsClassicSkin => string.Equals(SelectedSkin, ThemeService.ClassicSkin, StringComparison.OrdinalIgnoreCase);
+    public bool IsSapphireSkin => string.Equals(SelectedSkin, ThemeService.SapphireSkin, StringComparison.OrdinalIgnoreCase);
+    public bool IsCyanSkin => string.Equals(SelectedSkin, ThemeService.CyanSkin, StringComparison.OrdinalIgnoreCase);
+    public bool IsAmethystSkin => string.Equals(SelectedSkin, ThemeService.AmethystSkin, StringComparison.OrdinalIgnoreCase);
+    public bool UsesTopTabsNav => !IsClassicSkin;
+    public bool ShowLibraryHubs => IsSapphireSkin;
+    public bool UseLandscapeCards => IsCyanSkin;
+    public bool IsHeroCentered => IsSapphireSkin;
 
     partial void OnSelectedThemeChanged(string value)
     {
@@ -194,7 +205,29 @@ public sealed partial class MainViewModel : ObservableObject
             _sessionStore.Save(Session);
         }
 
-        ThemeService.ApplyTheme(normalized, System.Windows.Application.Current?.MainWindow);
+        ThemeService.ApplyTheme(normalized, SelectedSkin, System.Windows.Application.Current?.MainWindow);
+    }
+
+    partial void OnSelectedSkinChanged(string value)
+    {
+        var normalized = ThemeService.NormalizeSkin(value);
+
+        if (!string.Equals(Session.Skin, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            Session.Skin = normalized;
+            _sessionStore.Save(Session);
+        }
+
+        OnPropertyChanged(nameof(IsClassicSkin));
+        OnPropertyChanged(nameof(IsSapphireSkin));
+        OnPropertyChanged(nameof(IsCyanSkin));
+        OnPropertyChanged(nameof(IsAmethystSkin));
+        OnPropertyChanged(nameof(UsesTopTabsNav));
+        OnPropertyChanged(nameof(ShowLibraryHubs));
+        OnPropertyChanged(nameof(UseLandscapeCards));
+        OnPropertyChanged(nameof(IsHeroCentered));
+
+        ThemeService.ApplyTheme(SelectedTheme, normalized, System.Windows.Application.Current?.MainWindow);
     }
     [ObservableProperty] private string _updateStatusText = string.Empty;
     [ObservableProperty] private string _updateReleaseNotes = string.Empty;
@@ -1559,6 +1592,7 @@ public sealed partial class MainViewModel : ObservableObject
             ? UpdateService.DefaultGitHubRepo
             : Session.GitHubRepo;
         SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
+        SelectedSkin = ThemeService.NormalizeSkin(Session.Skin);
         RefreshSavedAccounts();
         _ = LoadWatchStatsAsync();
         NavigateTo("Settings");

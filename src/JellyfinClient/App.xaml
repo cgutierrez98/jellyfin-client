@@ -50,6 +50,11 @@
         </LinearGradientBrush>
         <SolidColorBrush x:Key="Accent" Color="{StaticResource AccentColor}"/>
         <SolidColorBrush x:Key="AccentHover" Color="{StaticResource AccentHoverColor}"/>
+        <SolidColorBrush x:Key="AccentSoft" Color="#44E50914"/>
+        <CornerRadius x:Key="CardCornerRadius">4</CornerRadius>
+        <CornerRadius x:Key="ButtonCornerRadius">4</CornerRadius>
+        <CornerRadius x:Key="HeroCornerRadius">10</CornerRadius>
+        <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="HeroHeight">290</sys:Double>
         <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}"/>
         <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}"/>
         <SolidColorBrush x:Key="TextMuted" Color="#808080"/>
@@ -120,9 +125,9 @@
             </Setter>
         </Style>
 
-        <!-- Primary Netflix Red Button -->
+        <!-- Primary Accent Button -->
         <Style x:Key="PrimaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="14"/>
@@ -134,7 +139,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="4"
+                                CornerRadius="{DynamicResource ButtonCornerRadius}"
                                 Padding="{TemplateBinding Padding}"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
@@ -144,7 +149,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHover}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Trigger.EnterActions>
@@ -187,7 +192,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="4"
+                                CornerRadius="{DynamicResource ButtonCornerRadius}"
                                 Padding="{TemplateBinding Padding}"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
@@ -237,7 +242,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="4"
+                                CornerRadius="{DynamicResource ButtonCornerRadius}"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -290,7 +295,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="CardRoot"
                                 Background="{DynamicResource BgCard}"
-                                CornerRadius="4"
+                                CornerRadius="{DynamicResource CardCornerRadius}"
                                 BorderBrush="Transparent"
                                 BorderThickness="2"
                                 Margin="0,0,10,16"
@@ -303,7 +308,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CardRoot" Property="BorderBrush" Value="#E50914"/>
+                                <Setter TargetName="CardRoot" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                 <Setter TargetName="CardRoot" Property="Background" Value="{DynamicResource BgCardHover}"/>
                                 <Setter Property="Panel.ZIndex" Value="10"/>
                                 <Trigger.EnterActions>
@@ -365,7 +370,7 @@
                                                         <Setter TargetName="ThumbBd" Property="Background" Value="{DynamicResource ScrollThumbHover}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
-                                                        <Setter TargetName="ThumbBd" Property="Background" Value="#E50914"/>
+                                                        <Setter TargetName="ThumbBd" Property="Background" Value="{DynamicResource Accent}"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -400,7 +405,7 @@
                                     <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="3.5" Background="#E50914" CornerRadius="2,0,0,2"/>
+                                                <Border Height="3.5" Background="{DynamicResource Accent}" CornerRadius="2,0,0,2"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -445,7 +450,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#33E50914"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
@@ -562,7 +567,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#33E50914"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
