@@ -19,6 +19,9 @@ public partial class PlayerOverlayWindow : Window
     private static readonly SolidColorBrush ChapterMarkerBrush = CreateFrozenBrush(Color.FromArgb(200, 255, 255, 255));
     private static readonly SolidColorBrush MutedTextBrush = CreateFrozenBrush(Color.FromRgb(0xB3, 0xB3, 0xB3));
 
+    private static Brush GetAccentBrush() =>
+        Application.Current?.TryFindResource("Accent") as Brush ?? AccentBorderBrush;
+
     private static CubicEase CreateFrozenCubicOut()
     {
         var e = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -522,7 +525,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Style = menuStyle,
                 Content = (selected ? "✓  " : "   ") + $"{speed:0.##}x",
-                Foreground = selected ? AccentBorderBrush : Brushes.White
+                Foreground = selected ? GetAccentBrush() : Brushes.White
             };
             var s = speed;
             btn.Click += (_, _) =>
@@ -550,7 +553,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Style = menuStyle,
                 Content = anySelected ? "   Desactivado" : "✓  Desactivado",
-                Foreground = anySelected ? Brushes.White : AccentBorderBrush
+                Foreground = anySelected ? Brushes.White : GetAccentBrush()
             };
             disableBtn.Click += (_, _) => onPick(0);
             panel.Children.Add(disableBtn);
@@ -575,7 +578,7 @@ public partial class PlayerOverlayWindow : Window
             {
                 Style = menuStyle,
                 Content = prefix + track.DisplayName,
-                Foreground = track.IsSelected ? AccentBorderBrush : Brushes.White
+                Foreground = track.IsSelected ? GetAccentBrush() : Brushes.White
             };
             var trackId = track.Id;
             btn.Click += (_, _) => onPick(trackId);
@@ -943,7 +946,7 @@ public partial class PlayerOverlayWindow : Window
                 FillBehavior = FillBehavior.Stop
             });
         }
-        MiniFrameBorder.BorderBrush = AccentBorderBrush;
+        MiniFrameBorder.BorderBrush = GetAccentBrush();
     }
 
     private void MiniOverlay_MouseLeave(object sender, MouseEventArgs e)

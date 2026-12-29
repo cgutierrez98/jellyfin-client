@@ -118,6 +118,18 @@ public static class ThemeService
         res["HeroHeight"] = heroHeight;
         res["HeroCornerRadius"] = heroRadius;
 
+        // Player OSD stays dark cinematic in every theme, tinted & shaped per skin
+        var (osdRgb, popupRadius) = normalizedSkin switch
+        {
+            SapphireSkin => (Color.FromRgb(0x06, 0x0A, 0x18), new CornerRadius(12)),
+            CyanSkin => (Color.FromRgb(0x07, 0x0E, 0x14), new CornerRadius(8)),
+            AmethystSkin => (Color.FromRgb(0x09, 0x06, 0x14), new CornerRadius(14)),
+            _ => (Color.FromRgb(0x00, 0x00, 0x00), new CornerRadius(8))
+        };
+        SetBrush(res, "PlayerOsdTopFade", Color.FromArgb(0xE0, osdRgb.R, osdRgb.G, osdRgb.B), Color.FromArgb(0x00, osdRgb.R, osdRgb.G, osdRgb.B));
+        SetBrush(res, "PlayerOsdBottomFade", Color.FromArgb(0x00, osdRgb.R, osdRgb.G, osdRgb.B), Color.FromArgb(0xEE, osdRgb.R, osdRgb.G, osdRgb.B));
+        res["PlayerPopupCornerRadius"] = popupRadius;
+
         int captionColorRef;
         if (isLight)
         {

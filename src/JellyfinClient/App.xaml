@@ -54,6 +54,15 @@
         <CornerRadius x:Key="CardCornerRadius">4</CornerRadius>
         <CornerRadius x:Key="ButtonCornerRadius">4</CornerRadius>
         <CornerRadius x:Key="HeroCornerRadius">10</CornerRadius>
+        <CornerRadius x:Key="PlayerPopupCornerRadius">8</CornerRadius>
+        <LinearGradientBrush x:Key="PlayerOsdTopFade" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E0000000" Offset="0"/>
+            <GradientStop Color="#00000000" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="PlayerOsdBottomFade" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#00000000" Offset="0"/>
+            <GradientStop Color="#EE000000" Offset="1"/>
+        </LinearGradientBrush>
         <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="HeroHeight">290</sys:Double>
         <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}"/>
         <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}"/>

@@ -24,7 +24,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="6"
+                                CornerRadius="{DynamicResource ButtonCornerRadius}"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -33,7 +33,7 @@
                                 <Setter TargetName="Bd" Property="Background" Value="#2BFFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#99E50914"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -52,7 +52,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ButtonCornerRadius}" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -81,7 +81,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#33E50914"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -89,7 +89,7 @@
             </Setter>
         </Style>
 
-        <!-- Custom Netflix Red Seek & Volume Slider -->
+        <!-- Custom Accent Seek & Volume Slider -->
         <Style x:Key="NetflixSlider" TargetType="Slider">
             <Setter Property="IsMoveToPointEnabled" Value="True"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -103,7 +103,7 @@
                                     <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="5" Background="#E50914" CornerRadius="2.5,0,0,2.5"/>
+                                                <Border Height="5" Background="{DynamicResource Accent}" CornerRadius="2.5,0,0,2.5"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -123,7 +123,7 @@
                                             <ControlTemplate TargetType="Thumb">
                                                 <Ellipse x:Name="Dot"
                                                          Width="14" Height="14"
-                                                         Fill="#E50914"
+                                                         Fill="{DynamicResource Accent}"
                                                          Stroke="#FFFFFF"
                                                          StrokeThickness="1.5"/>
                                                 <ControlTemplate.Triggers>
@@ -188,13 +188,8 @@
         <!-- Top gradient bar -->
         <Border x:Name="TopBar"
                 VerticalAlignment="Top"
-                Padding="24,18,24,48">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#D9000000" Offset="0"/>
-                    <GradientStop Color="#00000000" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.Background>
+                Padding="24,18,24,48"
+                Background="{DynamicResource PlayerOsdTopFade}">
             <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Left"
                         Style="{StaticResource OsdIconBtn}"
@@ -215,10 +210,10 @@
                             ToolTip="Minimizar reproductor para explorar la biblioteca (I)"
                             Click="Minimize_Click"
                             Margin="0,0,10,0"/>
-                    <Border Background="#33E50914"
-                            BorderBrush="#88E50914"
+                    <Border Background="{DynamicResource AccentSoft}"
+                            BorderBrush="{DynamicResource Accent}"
                             BorderThickness="1"
-                            CornerRadius="4"
+                            CornerRadius="{DynamicResource ButtonCornerRadius}"
                             Padding="10,4"
                             VerticalAlignment="Center">
                         <TextBlock Text="DIRECT PLAY · MPV" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
@@ -251,11 +246,11 @@
                 Background="#DD101010"
                 BorderBrush="#44FFFFFF"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="14,10"
                 IsHitTestVisible="False">
             <StackPanel MinWidth="230">
-                <TextBlock Text="ESTADÍSTICAS DE REPRODUCCIÓN (TAB)" FontSize="10" FontWeight="Bold" Foreground="#E50914" Margin="0,0,0,6"/>
+                <TextBlock Text="ESTADÍSTICAS DE REPRODUCCIÓN (TAB)" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
                 <TextBlock x:Name="StatsText"
                            Text="Cargando..."
                            Foreground="#E5E5E5"
@@ -271,12 +266,12 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Background="#CC0F0F0F"
-                BorderBrush="#44E50914"
+                BorderBrush="{DynamicResource AccentSoft}"
                 BorderThickness="1"
                 CornerRadius="24"
                 Padding="20,10">
             <StackPanel Orientation="Horizontal">
-                <Ellipse x:Name="BufferingDot" Width="10" Height="10" Fill="#E50914" Margin="0,0,10,0" VerticalAlignment="Center">
+                <Ellipse x:Name="BufferingDot" Width="10" Height="10" Fill="{DynamicResource Accent}" Margin="0,0,10,0" VerticalAlignment="Center">
                     <Ellipse.Style>
                         <Style TargetType="Ellipse">
                             <Style.Triggers>
@@ -309,7 +304,7 @@
                 Background="#D9141414"
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="18,9">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="ToastTransform" Y="0"/>
@@ -328,9 +323,9 @@
                 VerticalAlignment="Center"
                 MaxWidth="560"
                 Background="#F2141414"
-                BorderBrush="#E50914"
+                BorderBrush="{DynamicResource Accent}"
                 BorderThickness="1"
-                CornerRadius="10"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="26">
             <StackPanel>
                 <TextBlock Text="Motor de vídeo no disponible"
@@ -345,7 +340,7 @@
                            Margin="0,0,0,18"/>
                 <Button Content="Volver"
                         Style="{StaticResource OsdIconBtn}"
-                        Background="#E50914"
+                        Background="{DynamicResource Accent}"
                         Foreground="#FFFFFF"
                         FontWeight="Bold"
                         Padding="18,8"
@@ -380,7 +375,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="6"
+                            CornerRadius="{DynamicResource ButtonCornerRadius}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
@@ -402,9 +397,9 @@
                 Margin="0,0,28,128"
                 Width="370"
                 Background="#F2141414"
-                BorderBrush="#66E50914"
+                BorderBrush="{DynamicResource Accent}"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="16">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="UpNextCardTransform" Y="0"/>
@@ -426,7 +421,7 @@
                                    Text="Siguiente episodio en 8s"
                                    FontSize="11.5"
                                    FontWeight="Bold"
-                                   Foreground="#E50914"
+                                   Foreground="{DynamicResource Accent}"
                                    Margin="0,0,0,4"/>
                         <TextBlock x:Name="UpNextTitleText"
                                    Text=""
@@ -464,7 +459,7 @@
                 Background="#F5181818"
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="8">
             <Border.RenderTransform>
                 <TranslateTransform Y="0"/>
@@ -487,7 +482,7 @@
                 Background="#F5181818"
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="8">
             <Border.RenderTransform>
                 <TranslateTransform Y="0"/>
@@ -510,7 +505,7 @@
                 Background="#F5181818"
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="8">
             <Border.RenderTransform>
                 <TranslateTransform Y="0"/>
@@ -552,7 +547,7 @@
                 Background="#F5181818"
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="{DynamicResource PlayerPopupCornerRadius}"
                 Padding="10">
             <Border.RenderTransform>
                 <TranslateTransform Y="0"/>
@@ -625,13 +620,8 @@
         <!-- Bottom controls gradient -->
         <Border x:Name="BottomBar"
                 VerticalAlignment="Bottom"
-                Padding="26,56,26,18">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#00000000" Offset="0"/>
-                    <GradientStop Color="#E8000000" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.Background>
+                Padding="26,56,26,18"
+                Background="{DynamicResource PlayerOsdBottomFade}">
             <StackPanel>
                 <!-- Progress Row -->
                 <Grid Margin="0,0,0,12">
@@ -670,7 +660,7 @@
                                 Width="0"
                                 HorizontalAlignment="Left"
                                 CornerRadius="2.5"
-                                Background="#E50914"
+                                Background="{DynamicResource Accent}"
                                 VerticalAlignment="Center"
                                 IsHitTestVisible="False"/>
                         <Canvas x:Name="ChapterMarkersCanvas"
@@ -680,7 +670,7 @@
                         <Ellipse x:Name="SeekBarThumb"
                                  Width="14"
                                  Height="14"
-                                 Fill="#E50914"
+                                 Fill="{DynamicResource Accent}"
                                  Stroke="#FFFFFF"
                                  StrokeThickness="1.5"
                                  HorizontalAlignment="Left"
@@ -836,18 +826,12 @@
               MouseLeftButtonDown="MiniOverlay_MouseLeftButtonDown"
               MouseMove="MiniOverlay_MouseMove"
               MouseLeftButtonUp="MiniOverlay_MouseLeftButtonUp">
-            <!-- Outer crisp frame (highlights red on hover) -->
-            <Border x:Name="MiniFrameBorder" BorderBrush="#80FFFFFF" BorderThickness="1.5" CornerRadius="6" IsHitTestVisible="False"/>
+            <!-- Outer crisp frame (highlights accent on hover) -->
+            <Border x:Name="MiniFrameBorder" BorderBrush="#80FFFFFF" BorderThickness="1.5" CornerRadius="{DynamicResource PlayerPopupCornerRadius}" IsHitTestVisible="False"/>
 
             <!-- Hover Controls with cinematic top/bottom gradients -->
             <Grid x:Name="MiniControls" Visibility="Collapsed" Opacity="0">
-                <Border VerticalAlignment="Top" Padding="8,6,8,20">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#CC000000" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
+                <Border VerticalAlignment="Top" Padding="8,6,8,20" Background="{DynamicResource PlayerOsdTopFade}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right"
                                 Style="{StaticResource OsdIconBtn}"
@@ -895,24 +879,17 @@
                         VerticalAlignment="Center"
                         Click="PlayPause_Click"/>
 
-                <Border VerticalAlignment="Bottom" Height="22">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#00000000" Offset="0"/>
-                            <GradientStop Color="#B3000000" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                <Border VerticalAlignment="Bottom" Height="22" Background="{DynamicResource PlayerOsdBottomFade}"/>
             </Grid>
 
-            <!-- Thin Red Progress Bar at bottom edge -->
+            <!-- Thin Accent Progress Bar at bottom edge -->
             <ProgressBar x:Name="MiniProgressBar"
                          VerticalAlignment="Bottom"
                          Height="3.5"
                          Minimum="0"
                          Maximum="100"
                          Value="0"
-                         Foreground="#E50914"
+                         Foreground="{DynamicResource Accent}"
                          Background="#66000000"
                          BorderThickness="0"
                          IsHitTestVisible="False"/>
