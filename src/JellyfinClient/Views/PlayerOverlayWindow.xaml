@@ -242,6 +242,29 @@
             </DockPanel>
         </Border>
 
+        <!-- Technical Stats Overlay (Tab) -->
+        <Border x:Name="StatsPanel"
+                Visibility="Collapsed"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Margin="24,84,0,0"
+                Background="#DD101010"
+                BorderBrush="#44FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,10"
+                IsHitTestVisible="False">
+            <StackPanel MinWidth="230">
+                <TextBlock Text="ESTADÍSTICAS DE REPRODUCCIÓN (TAB)" FontSize="10" FontWeight="Bold" Foreground="#E50914" Margin="0,0,0,6"/>
+                <TextBlock x:Name="StatsText"
+                           Text="Cargando..."
+                           Foreground="#E5E5E5"
+                           FontFamily="Consolas"
+                           FontSize="11.5"
+                           LineHeight="17"/>
+            </StackPanel>
+        </Border>
+
         <!-- Buffering indicator with pulsing dot -->
         <Border x:Name="BufferingBadge"
                 Visibility="Collapsed"
@@ -331,9 +354,10 @@
             </StackPanel>
         </Border>
 
-        <!-- Skip Intro / Outro Floating Button (Netflix style) -->
+        <!-- Skip Intro / Outro Floating Button -->
         <Button x:Name="SkipSegmentBtn"
                 Visibility="Collapsed"
+                Panel.ZIndex="12"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Bottom"
                 Margin="0,0,28,128"
@@ -372,6 +396,7 @@
         <!-- Up Next Card -->
         <Border x:Name="UpNextCard"
                 Visibility="Collapsed"
+                Panel.ZIndex="12"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Bottom"
                 Margin="0,0,28,128"
@@ -496,6 +521,14 @@
                     <StackPanel x:Name="AudioTracksPanel"/>
                 </ScrollViewer>
                 <Border Height="1" Background="#2B2B2B" Margin="4,8"/>
+                <DockPanel Margin="6,2,6,6">
+                    <TextBlock Text="Retraso:" Foreground="#CBD5E1" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource OsdChipBtn}" Content="-50ms" Click="AudioDelayMinus_Click" Margin="0,0,4,0"/>
+                        <TextBlock x:Name="AudioDelayText" Text="0.00s" Foreground="#FFFFFF" FontSize="11.5" Width="46" TextAlignment="Center" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource OsdChipBtn}" Content="+50ms" Click="AudioDelayPlus_Click" Margin="4,0,0,0"/>
+                    </StackPanel>
+                </DockPanel>
                 <CheckBox x:Name="AudioNormCheck"
                           Content="Normalizar audio (dynaudnorm)"
                           Foreground="#E5E5E5"
@@ -747,6 +780,19 @@
                                 FontSize="14"
                                 ToolTip="Captura de pantalla (S)"
                                 Click="Screenshot_Click"
+                                Margin="0,0,4,0"/>
+                        <Button x:Name="ZoomBtn"
+                                Style="{StaticResource OsdIconBtn}"
+                                Content="⊞"
+                                FontSize="15"
+                                ToolTip="Relación de aspecto / Zoom (Z)"
+                                Click="Zoom_Click"
+                                Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="ⓘ"
+                                FontSize="14"
+                                ToolTip="Estadísticas técnicas (Tab)"
+                                Click="Stats_Click"
                                 Margin="0,0,4,0"/>
                         <Button x:Name="SpeedBtn"
                                 Style="{StaticResource OsdIconBtn}"

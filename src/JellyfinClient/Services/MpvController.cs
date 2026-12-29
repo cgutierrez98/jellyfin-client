@@ -28,7 +28,10 @@ public sealed class MpvController : IAsyncDisposable
     public event Action<double>? SpeedChanged;
     public event Action<List<MpvTrack>>? TracksChanged;
     public event Action<List<MpvChapter>>? ChaptersChanged;
+    public event Action<MpvStatsSnapshot>? StatsUpdated;
     public event Action<string>? ErrorOccurred;
+
+    private readonly MpvStatsSnapshot _stats = new();
     public event Action? PlaybackStarted;
     public event Action? ProcessExited;
 
@@ -224,6 +227,12 @@ public sealed class MpvController : IAsyncDisposable
         await ObservePropertyAsync(8, "paused-for-cache");
         await ObservePropertyAsync(9, "speed");
         await ObservePropertyAsync(10, "chapter-list");
+        await ObservePropertyAsync(11, "hwdec-current");
+        await ObservePropertyAsync(12, "video-codec");
+        await ObservePropertyAsync(13, "audio-codec-name");
+        await ObservePropertyAsync(14, "width");
+        await ObservePropertyAsync(15, "height");
+        await ObservePropertyAsync(16, "frame-drop-count");
 
         return true;
     }
@@ -306,6 +315,25 @@ public sealed class MpvController : IAsyncDisposable
     }
     public Task SetSpeedAsync(double speed) => SendCommandAsync("set_property", "speed", Math.Clamp(speed, 0.25, 4.0));
     public Task SetSubtitleDelayAsync(double seconds) => SendCommandAsync("set_property", "sub-delay", seconds);
+    public Task SetAudioDelayAsync(double seconds) => SendCommandAsync("set_property", "audio-delay", Math.Clamp(seconds, -5.0, 5.0));
+    public async Task SetZoomModeAsync(int mode)
+    {
+        switch (mode % 3)
+        {
+            case 1: // Rellenar / Zoom (21:9)
+                await SendCommandAsync("set_property", "keepaspect", true).ConfigureAwait(false);
+                await SendCommandAsync("set_property", "panscan", 1.0).ConfigureAwait(false);
+                break;
+            case 2: // Estirar
+                await SendCommandAsync("set_property", "panscan", 0.0).ConfigureAwait(false);
+                await SendCommandAsync("set_property", "keepaspect", false).ConfigureAwait(false);
+                break;
+            default: // Ajustar (Original)
+                await SendCommandAsync("set_property", "panscan", 0.0).ConfigureAwait(false);
+                await SendCommandAsync("set_property", "keepaspect", true).ConfigureAwait(false);
+                break;
+        }
+    }
     public Task SetSubtitleScaleAsync(double scale) => SendCommandAsync("set_property", "sub-scale", Math.Clamp(scale, 0.5, 2.5));
     public Task SetVideoEqAsync(string property, int value) => SendCommandAsync("set_property", property, Math.Clamp(value, -100, 100));
 
@@ -443,6 +471,30 @@ public sealed class MpvController : IAsyncDisposable
                     break;
                 case "chapter-list" when dataProp.ValueKind == JsonValueKind.Array:
                     ChaptersChanged?.Invoke(ParseChapterList(dataProp));
+                    break;
+                case "hwdec-current":
+                    _stats.HwDec = dataProp.ValueKind == JsonValueKind.String ? (dataProp.GetString() ?? "no") : "no";
+                    StatsUpdated?.Invoke(_stats.Clone());
+                    break;
+                case "video-codec" when dataProp.ValueKind == JsonValueKind.String:
+                    _stats.VideoCodec = dataProp.GetString() ?? string.Empty;
+                    StatsUpdated?.Invoke(_stats.Clone());
+                    break;
+                case "audio-codec-name" when dataProp.ValueKind == JsonValueKind.String:
+                    _stats.AudioCodec = dataProp.GetString() ?? string.Empty;
+                    StatsUpdated?.Invoke(_stats.Clone());
+                    break;
+                case "width" when dataProp.TryGetInt32(out var w):
+                    _stats.Width = w;
+                    StatsUpdated?.Invoke(_stats.Clone());
+                    break;
+                case "height" when dataProp.TryGetInt32(out var h):
+                    _stats.Height = h;
+                    StatsUpdated?.Invoke(_stats.Clone());
+                    break;
+                case "frame-drop-count" when dataProp.TryGetInt32(out var drops):
+                    _stats.DroppedFrames = drops;
+                    StatsUpdated?.Invoke(_stats.Clone());
                     break;
             }
         }
@@ -617,4 +669,24 @@ public sealed class MpvController : IAsyncDisposable
         await StopAsync();
         _writeLock.Dispose();
     }
+}
+
+public sealed class MpvStatsSnapshot
+{
+    public string VideoCodec { get; set; } = string.Empty;
+    public string AudioCodec { get; set; } = string.Empty;
+    public string HwDec { get; set; } = "no";
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int DroppedFrames { get; set; }
+
+    public MpvStatsSnapshot Clone() => new()
+    {
+        VideoCodec = VideoCodec,
+        AudioCodec = AudioCodec,
+        HwDec = HwDec,
+        Width = Width,
+        Height = Height,
+        DroppedFrames = DroppedFrames
+    };
 }

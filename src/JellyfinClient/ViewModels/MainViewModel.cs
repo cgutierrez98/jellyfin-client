@@ -100,7 +100,14 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _selectedGenre = "Todos";
     [ObservableProperty] private string _selectedYear = "Todos";
     [ObservableProperty] private string _selectedResolution = "Todas";
+    [ObservableProperty] private string _selectedLetter = string.Empty;
     [ObservableProperty] private string _libraryCountLabel = string.Empty;
+
+    public IReadOnlyList<string> AlphabetLetters { get; } =
+    [
+        "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"
+    ];
     [ObservableProperty] private bool _hasActiveLibraryFilters;
     [ObservableProperty] private string _selectedSeasonId = string.Empty;
     [ObservableProperty] private bool _isSidebarVisible = true;
@@ -670,6 +677,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedLibrary = library;
         SelectedLibraryId = library.Id;
         SelectedGenre = "Todos";
+        SelectedLetter = string.Empty;
         NavigateTo("Library");
         _ = LoadLibraryGenresAsync(library.Id);
         await ReloadLibraryItemsAsync();
@@ -738,7 +746,7 @@ public sealed partial class MainViewModel : ObservableObject
                 : "Ascending";
             int? year = int.TryParse(SelectedYear, out var parsedYear) ? parsedYear : null;
             var page = await _api.GetLibraryItemsPageAsync(
-                SelectedLibrary.Id, SelectedSort, order, 120, 0, SelectedFilter, SelectedGenre, year);
+                SelectedLibrary.Id, SelectedSort, order, 120, 0, SelectedFilter, SelectedGenre, year, SelectedLetter);
             _allLoadedLibraryItems.Clear();
             _allLoadedLibraryItems.AddRange(page.Items);
             if (!year.HasValue)
@@ -790,7 +798,18 @@ public sealed partial class MainViewModel : ObservableObject
             !string.Equals(SelectedFilter, "All", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(SelectedGenre, "Todos", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(SelectedYear, "Todos", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(SelectedResolution, "Todas", StringComparison.OrdinalIgnoreCase);
+            !string.Equals(SelectedResolution, "Todas", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(SelectedLetter);
+    }
+
+    [RelayCommand]
+    public async Task SelectLibraryLetterAsync(string? letter)
+    {
+        if (string.IsNullOrWhiteSpace(letter)) return;
+        SelectedLetter = string.Equals(SelectedLetter, letter, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : letter;
+        await ReloadLibraryItemsAsync();
     }
 
     [RelayCommand]
@@ -800,6 +819,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedGenre = "Todos";
         SelectedYear = "Todos";
         SelectedResolution = "Todas";
+        SelectedLetter = string.Empty;
         await ReloadLibraryItemsAsync();
     }
 
@@ -818,7 +838,7 @@ public sealed partial class MainViewModel : ObservableObject
                 : "Ascending";
             int? year = int.TryParse(SelectedYear, out var parsedYear) ? parsedYear : null;
             var page = await _api.GetLibraryItemsPageAsync(
-                SelectedLibrary.Id, SelectedSort, order, 120, _allLoadedLibraryItems.Count, SelectedFilter, SelectedGenre, year);
+                SelectedLibrary.Id, SelectedSort, order, 120, _allLoadedLibraryItems.Count, SelectedFilter, SelectedGenre, year, SelectedLetter);
             _allLoadedLibraryItems.AddRange(page.Items);
             if (!year.HasValue && page.Items.Count > 0)
             {

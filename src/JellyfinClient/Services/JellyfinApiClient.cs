@@ -187,6 +187,7 @@ public sealed class JellyfinApiClient : IDisposable
         string? filter = null,
         string? genre = null,
         int? year = null,
+        string? nameStartsWith = null,
         CancellationToken ct = default)
     {
         EnsureAuthenticated();
@@ -203,6 +204,12 @@ public sealed class JellyfinApiClient : IDisposable
         if (year.HasValue)
         {
             url += $"&Years={year.Value}";
+        }
+        if (!string.IsNullOrWhiteSpace(nameStartsWith))
+        {
+            url += nameStartsWith == "#"
+                ? "&NameLessThan=A"
+                : $"&NameStartsWith={Uri.EscapeDataString(nameStartsWith)}";
         }
 
         var result = await GetJsonSafeAsync<ItemsResponse>(url, ct) ?? new ItemsResponse();
@@ -244,19 +251,20 @@ public sealed class JellyfinApiClient : IDisposable
         EnsureAuthenticated();
         var segments = new List<MediaSegmentDto>();
 
-        // 1. Native Jellyfin 10.10+ MediaSegments API
+        // 1. Native Jellyfin 10.10+ MediaSegments API (omit comma-separated includeSegmentTypes which causes HTTP 400 in ASP.NET Core)
         try
         {
-            var url = $"{_serverUrl}/MediaSegments/{Uri.EscapeDataString(itemId)}?includeSegmentTypes=Intro,Outro,Recap,Preview";
+            var url = $"{_serverUrl}/MediaSegments/{Uri.EscapeDataString(itemId)}";
             var result = await GetJsonSafeAsync<MediaSegmentsResponse>(url, ct);
             if (result?.Items is { Count: > 0 })
             {
+                AppLogger.Info($"MediaSegments: {result.Items.Count} segmento(s) encontrados para {itemId}.");
                 return result.Items;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Server may be < 10.10 or have no native MediaSegments provider.
+            AppLogger.Warn($"MediaSegments no disponible para {itemId}: {ex.Message}");
         }
 
         // 2. Fallback: Intro Skipper plugin (/Episode/{id}/IntroSkipperSegments)
@@ -270,6 +278,7 @@ public sealed class JellyfinApiClient : IDisposable
                 segments = ParseIntroSkipperJson(itemId, json);
                 if (segments.Count > 0)
                 {
+                    AppLogger.Info($"IntroSkipperSegments: {segments.Count} segmento(s) encontrados para {itemId}.");
                     return segments;
                 }
             }
@@ -288,6 +297,10 @@ public sealed class JellyfinApiClient : IDisposable
             {
                 var json = await response.Content.ReadAsStringAsync(ct);
                 segments = ParseIntroSkipperJson(itemId, json);
+                if (segments.Count > 0)
+                {
+                    AppLogger.Info($"IntroTimestamps: {segments.Count} segmento(s) encontrados para {itemId}.");
+                }
             }
         }
         catch
@@ -309,11 +322,27 @@ public sealed class JellyfinApiClient : IDisposable
             var root = doc.RootElement;
             if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return list;
 
+            static bool TryGetDoubleCI(System.Text.Json.JsonElement obj, out double val, params string[] names)
+            {
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    foreach (var n in names)
+                    {
+                        if (string.Equals(prop.Name, n, StringComparison.OrdinalIgnoreCase) && prop.Value.TryGetDouble(out val))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                val = 0;
+                return false;
+            }
+
             static void TryAddSegment(List<MediaSegmentDto> dest, string id, string type, System.Text.Json.JsonElement el)
             {
                 if (el.ValueKind != System.Text.Json.JsonValueKind.Object) return;
-                if (el.TryGetProperty("IntroStart", out var sProp) && sProp.TryGetDouble(out var start) &&
-                    el.TryGetProperty("IntroEnd", out var eProp) && eProp.TryGetDouble(out var end) &&
+                if (TryGetDoubleCI(el, out var start, "IntroStart", "Start", "StartSeconds") &&
+                    TryGetDoubleCI(el, out var end, "IntroEnd", "End", "EndSeconds") &&
                     end > start + 2)
                 {
                     dest.Add(new MediaSegmentDto
@@ -327,12 +356,14 @@ public sealed class JellyfinApiClient : IDisposable
                 }
             }
 
-            // Modern IntroSkipperSegments dictionary: { "Introduction": {...}, "Credits": {...}, "Recap": {...} }
-            if (root.TryGetProperty("Introduction", out var introEl)) TryAddSegment(list, itemId, "Intro", introEl);
-            if (root.TryGetProperty("Intro", out var introEl2)) TryAddSegment(list, itemId, "Intro", introEl2);
-            if (root.TryGetProperty("Credits", out var credEl)) TryAddSegment(list, itemId, "Outro", credEl);
-            if (root.TryGetProperty("Outro", out var outroEl)) TryAddSegment(list, itemId, "Outro", outroEl);
-            if (root.TryGetProperty("Recap", out var recapEl)) TryAddSegment(list, itemId, "Recap", recapEl);
+            // Modern IntroSkipperSegments dictionary (case-insensitive keys)
+            foreach (var prop in root.EnumerateObject())
+            {
+                var k = prop.Name.ToLowerInvariant();
+                if (k is "introduction" or "intro") TryAddSegment(list, itemId, "Intro", prop.Value);
+                else if (k is "credits" or "outro") TryAddSegment(list, itemId, "Outro", prop.Value);
+                else if (k is "recap") TryAddSegment(list, itemId, "Recap", prop.Value);
+            }
 
             // Legacy IntroTimestamps flat object: { "IntroStart": 10.5, "IntroEnd": 95.0 }
             if (list.Count == 0)

@@ -424,6 +424,29 @@ public class CoreTests
     }
 
     [Fact]
+    public void MpvController_ParsesStatsPropertyChanges()
+    {
+        var mpv = new MpvController();
+        MpvStatsSnapshot? latest = null;
+        mpv.StatsUpdated += s => latest = s;
+
+        mpv.ProcessIpcMessage("""{"event":"property-change","name":"hwdec-current","data":"d3d11va"}""");
+        mpv.ProcessIpcMessage("""{"event":"property-change","name":"video-codec","data":"hevc"}""");
+        mpv.ProcessIpcMessage("""{"event":"property-change","name":"audio-codec-name","data":"flac"}""");
+        mpv.ProcessIpcMessage("""{"event":"property-change","name":"width","data":1920}""");
+        mpv.ProcessIpcMessage("""{"event":"property-change","name":"height","data":1080}""");
+        mpv.ProcessIpcMessage("""{"event":"property-change","name":"frame-drop-count","data":2}""");
+
+        Assert.NotNull(latest);
+        Assert.Equal("d3d11va", latest!.HwDec);
+        Assert.Equal("hevc", latest.VideoCodec);
+        Assert.Equal("flac", latest.AudioCodec);
+        Assert.Equal(1920, latest.Width);
+        Assert.Equal(1080, latest.Height);
+        Assert.Equal(2, latest.DroppedFrames);
+    }
+
+    [Fact]
     public void XamlSmokeTest_InstantiatesPlayerOverlayAndMainWindow()
     {
         Exception? failure = null;

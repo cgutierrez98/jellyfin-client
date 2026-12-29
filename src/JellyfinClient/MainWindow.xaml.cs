@@ -182,6 +182,13 @@ public partial class MainWindow : Window
         });
         _mpv.BufferingChanged += buffering => Dispatcher.BeginInvoke(() => _overlay?.ShowBuffering(buffering));
         _mpv.SpeedChanged += spd => Dispatcher.BeginInvoke(() => _overlay?.UpdateSpeed(spd));
+        _mpv.StatsUpdated += stats => Dispatcher.BeginInvoke(() =>
+        {
+            var mode = _vm.Session.MaxStreamingBitrateMbps > 0
+                ? $"HLS ({_vm.Session.MaxStreamingBitrateMbps} Mbps)"
+                : "Direct Play";
+            _overlay?.UpdateStats(stats, mode);
+        });
         _mpv.PlaybackStarted += () => Dispatcher.BeginInvoke(async () =>
         {
             _overlay?.ShowBuffering(false);
@@ -479,6 +486,46 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void AvatarButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem
+        {
+            Header = $"{_vm.UserDisplayName} · {_vm.ConnectedServerUrl.Replace("http://", "").Replace("https://", "")}",
+            IsEnabled = false
+        });
+
+        if (_vm.SavedAccounts.Count > 1)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "Cambiar perfil", IsEnabled = false });
+            foreach (var acc in _vm.SavedAccounts)
+            {
+                var isCurrent = string.Equals(acc.UserId, _vm.Session.UserId, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(acc.ServerUrl, _vm.Session.ServerUrl, StringComparison.OrdinalIgnoreCase);
+                var target = acc;
+                var mi = new MenuItem { Header = (isCurrent ? "✓  " : "    ") + acc.DisplayLabel };
+                mi.Click += async (_, _) =>
+                {
+                    if (!isCurrent) await _vm.SwitchAccountAsync(target);
+                };
+                menu.Items.Add(mi);
+            }
+        }
+
+        menu.Items.Add(new Separator());
+        var settingsMi = new MenuItem { Header = "⚙  Cuenta y ajustes" };
+        settingsMi.Click += (_, _) => _vm.OpenSettings();
+        menu.Items.Add(settingsMi);
+
+        var signOutMi = new MenuItem { Header = "Cerrar sesión" };
+        signOutMi.Click += (_, _) => _vm.SignOut();
+        menu.Items.Add(signOutMi);
+
+        if (sender is FrameworkElement fe) menu.PlacementTarget = fe;
+        menu.IsOpen = true;
+    }
+
     private void MinimizeToTray_Click(object sender, RoutedEventArgs e)
     {
         Hide();
@@ -616,6 +663,8 @@ public partial class MainWindow : Window
         };
         _overlay.SpeedSelected += async speed => await _mpv.SetSpeedAsync(speed);
         _overlay.SubtitleDelayChanged += async delay => await _mpv.SetSubtitleDelayAsync(delay);
+        _overlay.AudioDelayChanged += async delay => await _mpv.SetAudioDelayAsync(delay);
+        _overlay.ZoomModeChanged += async mode => await _mpv.SetZoomModeAsync(mode);
         _overlay.SubtitleScaleChanged += async scale => await _mpv.SetSubtitleScaleAsync(scale);
         _overlay.ScreenshotRequested += async () =>
         {

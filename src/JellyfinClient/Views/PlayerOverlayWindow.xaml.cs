@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using JellyfinClient.Models;
+using JellyfinClient.Services;
 
 namespace JellyfinClient.Views;
 
@@ -46,7 +47,11 @@ public partial class PlayerOverlayWindow : Window
     private double _currentVolume = 100;
     private double _currentSpeed = 1.0;
     private double _subDelaySeconds;
+    private double _audioDelaySeconds;
     private double _subScale = 1.0;
+    private int _zoomMode;
+    private string _playbackModeLabel = "Direct Play";
+    private MpvStatsSnapshot _lastStats = new();
     private List<MpvTrack> _lastTracks = new();
     private List<MpvChapter> _chapters = new();
     private Func<double, Task<System.Windows.Media.ImageSource?>>? _trickplayProvider;
@@ -71,6 +76,8 @@ public partial class PlayerOverlayWindow : Window
     public event Action<int>? SubtitleTrackSelected;
     public event Action<double>? SpeedSelected;
     public event Action<double>? SubtitleDelayChanged;
+    public event Action<double>? AudioDelayChanged;
+    public event Action<int>? ZoomModeChanged;
     public event Action<double>? SubtitleScaleChanged;
     public event Action? NextEpisodeRequested;
     public event Action? PreviousEpisodeRequested;
@@ -134,6 +141,11 @@ public partial class PlayerOverlayWindow : Window
         _lastFormattedPosSec = -1;
         _lastFormattedDurSec = -1;
         _lastTrickplayIndex = -1;
+        _audioDelaySeconds = 0;
+        _zoomMode = 0;
+        AudioDelayText.Text = "0.00s";
+        _lastStats = new MpvStatsSnapshot();
+        StatsPanel.Visibility = Visibility.Collapsed;
         CurrentTimeText.Text = "00:00";
         TotalTimeText.Text = "00:00";
         UpdateChapters(new List<MpvChapter>());
@@ -155,6 +167,35 @@ public partial class PlayerOverlayWindow : Window
         SubDelayText.Text = "0.0s";
         SubScaleText.Text = "100%";
         ShowChromeTemporarily();
+    }
+
+    public void UpdateStats(MpvStatsSnapshot stats, string? playbackMode = null)
+    {
+        _lastStats = stats;
+        if (!string.IsNullOrWhiteSpace(playbackMode))
+        {
+            _playbackModeLabel = playbackMode;
+        }
+        RefreshStatsDisplay();
+    }
+
+    private void RefreshStatsDisplay()
+    {
+        if (StatsPanel.Visibility != Visibility.Visible) return;
+        var res = _lastStats.Width > 0 && _lastStats.Height > 0
+            ? $"{_lastStats.Width}×{_lastStats.Height}"
+            : "—";
+        var zoomName = _zoomMode switch { 1 => "Rellenar (21:9)", 2 => "Estirar", _ => "Ajustar" };
+        var hw = string.IsNullOrWhiteSpace(_lastStats.HwDec) || _lastStats.HwDec == "no" ? "Software" : _lastStats.HwDec;
+        StatsText.Text =
+            $"Modo:       {_playbackModeLabel}\n" +
+            $"Resolución: {res}\n" +
+            $"Vídeo:      {(string.IsNullOrWhiteSpace(_lastStats.VideoCodec) ? "—" : _lastStats.VideoCodec)}\n" +
+            $"Audio:      {(string.IsNullOrWhiteSpace(_lastStats.AudioCodec) ? "—" : _lastStats.AudioCodec)}\n" +
+            $"HW Decode:  {hw}\n" +
+            $"Drops:      {_lastStats.DroppedFrames}\n" +
+            $"Zoom:       {zoomName}\n" +
+            $"AudioSync:  {_audioDelaySeconds:+0.00;-0.00;0.00}s";
     }
 
     public void UpdateChapters(List<MpvChapter> chapters)
@@ -828,6 +869,14 @@ public partial class PlayerOverlayWindow : Window
                     e.Handled = true;
                 }
                 break;
+            case Key.Z:
+                CycleZoomMode();
+                e.Handled = true;
+                break;
+            case Key.Tab:
+                ToggleStatsPanel();
+                e.Handled = true;
+                break;
             case Key.MediaPlayPause:
                 PlayPauseRequested?.Invoke();
                 e.Handled = true;
@@ -1012,6 +1061,54 @@ public partial class PlayerOverlayWindow : Window
 
     private void Screenshot_Click(object sender, RoutedEventArgs e) =>
         ScreenshotRequested?.Invoke();
+
+    private void Zoom_Click(object sender, RoutedEventArgs e) => CycleZoomMode();
+    private void Stats_Click(object sender, RoutedEventArgs e) => ToggleStatsPanel();
+
+    private void CycleZoomMode()
+    {
+        _zoomMode = (_zoomMode + 1) % 3;
+        ZoomModeChanged?.Invoke(_zoomMode);
+        var label = _zoomMode switch
+        {
+            1 => "Zoom: Rellenar (21:9)",
+            2 => "Zoom: Estirar",
+            _ => "Zoom: Ajustar (Original)"
+        };
+        ShowToast(label);
+        RefreshStatsDisplay();
+    }
+
+    private void ToggleStatsPanel()
+    {
+        if (StatsPanel.Visibility == Visibility.Visible)
+        {
+            StatsPanel.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            StatsPanel.Visibility = Visibility.Visible;
+            RefreshStatsDisplay();
+        }
+    }
+
+    private void AudioDelayMinus_Click(object sender, RoutedEventArgs e)
+    {
+        _audioDelaySeconds = Math.Round(Math.Clamp(_audioDelaySeconds - 0.05, -5.0, 5.0), 2);
+        AudioDelayText.Text = $"{_audioDelaySeconds:+0.00;-0.00;0.00}s";
+        AudioDelayChanged?.Invoke(_audioDelaySeconds);
+        ShowToast($"Audio: {AudioDelayText.Text}");
+        RefreshStatsDisplay();
+    }
+
+    private void AudioDelayPlus_Click(object sender, RoutedEventArgs e)
+    {
+        _audioDelaySeconds = Math.Round(Math.Clamp(_audioDelaySeconds + 0.05, -5.0, 5.0), 2);
+        AudioDelayText.Text = $"{_audioDelaySeconds:+0.00;-0.00;0.00}s";
+        AudioDelayChanged?.Invoke(_audioDelaySeconds);
+        ShowToast($"Audio: {AudioDelayText.Text}");
+        RefreshStatsDisplay();
+    }
 
     private void AudioNormCheck_Changed(object sender, RoutedEventArgs e) =>
         AudioNormalizationChanged?.Invoke(AudioNormCheck.IsChecked == true);

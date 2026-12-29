@@ -536,7 +536,7 @@
                                 BorderThickness="0"
                                 Cursor="Hand"
                                 ToolTip="{Binding UserDisplayName}"
-                                Command="{Binding OpenSettingsCommand}">
+                                Click="AvatarButton_Click">
                             <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource Accent}">
                                 <TextBlock Text="{Binding UserInitial}"
                                            Foreground="#FFFFFF"
@@ -1159,23 +1159,84 @@
                             </StackPanel>
                         </DockPanel>
 
-                        <ScrollViewer x:Name="LibraryScrollViewer" VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
-                            <StackPanel>
-                                <ItemsControl ItemsSource="{Binding LibraryItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel Orientation="Horizontal"/>
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
+                        <DockPanel>
+                            <!-- Quick A-Z vertical jump index -->
+                            <ScrollViewer DockPanel.Dock="Right"
+                                          VerticalScrollBarVisibility="Hidden"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Margin="8,0,0,18">
+                                <ItemsControl ItemsSource="{Binding AlphabetLetters}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}"
+                                                    Width="22"
+                                                    Height="20"
+                                                    FontSize="10.5"
+                                                    Padding="0"
+                                                    Margin="0,1"
+                                                    BorderThickness="0"
+                                                    Cursor="Hand"
+                                                    Command="{Binding DataContext.SelectLibraryLetterCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Background" Value="Transparent"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+                                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavHoverBg}"/>
+                                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Value="True">
+                                                                <DataTrigger.Binding>
+                                                                    <MultiBinding Converter="{StaticResource EqStringsMulti}">
+                                                                        <Binding/>
+                                                                        <Binding Path="DataContext.SelectedLetter" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                                                    </MultiBinding>
+                                                                </DataTrigger.Binding>
+                                                                <Setter Property="Background" Value="#E50914"/>
+                                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <Button Content="Cargar más elementos"
-                                        Style="{StaticResource SecondaryButton}"
-                                        HorizontalAlignment="Center"
-                                        Margin="0,12,0,8"
-                                        Visibility="{Binding CanLoadMoreLibrary, Converter={StaticResource BoolToVis}}"
-                                        Command="{Binding LoadMoreLibraryItemsCommand}"/>
-                            </StackPanel>
-                        </ScrollViewer>
+                            </ScrollViewer>
+
+                            <ScrollViewer x:Name="LibraryScrollViewer" VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
+                                <StackPanel>
+                                    <ItemsControl ItemsSource="{Binding LibraryItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                    <Button Content="Cargar más elementos"
+                                            Style="{StaticResource SecondaryButton}"
+                                            HorizontalAlignment="Center"
+                                            Margin="0,12,0,8"
+                                            Visibility="{Binding CanLoadMoreLibrary, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding LoadMoreLibraryItemsCommand}"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
                     </DockPanel>
 
                     <!-- COLECCIONES (SAGAS / BOXSET) VIEW -->
