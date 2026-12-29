@@ -64,6 +64,7 @@
         <conv:BoolToVisibilityConverter x:Key="InvertBoolToVis" Invert="True"/>
         <conv:InvertBoolConverter x:Key="InvertBool"/>
         <conv:NullOrEmptyToVisibilityConverter x:Key="NullToVis"/>
+        <conv:NullOrEmptyToVisibilityConverter x:Key="NullToVisInv" Invert="True"/>
         <conv:EqualToVisibilityConverter x:Key="EqToVis"/>
         <conv:EqualStringsMultiConverter x:Key="EqStringsMulti"/>
         <conv:PercentToWidthConverter x:Key="PctToWidth"/>

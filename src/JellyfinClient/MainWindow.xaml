@@ -90,7 +90,7 @@
                                controls:CachedImage.DecodeWidth="320"
                                Stretch="UniformToFill"
                                RenderOptions.BitmapScalingMode="Linear"
-                               Visibility="{Binding BackdropUrl, Converter={StaticResource NullToVis}}"/>
+                               Visibility="{Binding BackdropUrl, Converter={StaticResource NullToVisInv}}"/>
                         <!-- Watched badge -->
                         <Border HorizontalAlignment="Left"
                                 VerticalAlignment="Top"
@@ -573,13 +573,14 @@
                             <Button Style="{StaticResource TopNavButton}" Content="Colecciones" FontSize="13" Padding="9,6" Command="{Binding LoadCollectionsCommand}"/>
                             <Button Style="{StaticResource TopNavButton}" Content="Playlists" FontSize="13" Padding="9,6" Command="{Binding LoadPlaylistsCommand}"/>
                             <Button Style="{StaticResource TopNavButton}" Content="Descargas" FontSize="13" Padding="9,6" Command="{Binding OpenDownloadsCommand}"/>
+                            <Button Style="{StaticResource TopNavButton}" Content="Bibliotecas ▾" FontSize="13" Padding="9,6" Click="LibrariesMenuButton_Click" ToolTip="Abrir una biblioteca"/>
                         </StackPanel>
                     </StackPanel>
 
                     <!-- Right: Update Badge + Refresh + Settings + Avatar -->
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="{Binding UpdateButtonLabel}"
-                                Background="#E50914"
+                                Background="{DynamicResource Accent}"
                                 Foreground="#FFFFFF"
                                 FontSize="11.5"
                                 FontWeight="Bold"
@@ -621,7 +622,7 @@
                                 Cursor="Hand"
                                 ToolTip="{Binding UserDisplayName}"
                                 Click="AvatarButton_Click">
-                            <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource Accent}">
+                            <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource Accent}">
                                 <TextBlock Text="{Binding UserInitial}"
                                            Foreground="#FFFFFF"
                                            FontSize="13"
@@ -632,8 +633,8 @@
                         </Button>
                     </StackPanel>
 
-                    <!-- Integrated Global Search Box with Placeholder & Clear -->
-                    <Grid MaxWidth="460" HorizontalAlignment="Left" Width="390" VerticalAlignment="Center">
+                    <!-- Integrated Global Search Box with Placeholder & Clear (responsive width for all skins) -->
+                    <Grid MinWidth="150" MaxWidth="380" HorizontalAlignment="Stretch" Margin="8,0,12,0" VerticalAlignment="Center">
                         <TextBox x:Name="GlobalSearchBox"
                                  Style="{StaticResource DarkTextBox}"
                                  Padding="34,7,30,7"
@@ -954,6 +955,14 @@
                                                 <GradientStop Color="#EB0B0B0B" Offset="0"/>
                                                 <GradientStop Color="#B30B0B0B" Offset="0.45"/>
                                                 <GradientStop Color="#1A0B0B0B" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Rectangle.Fill>
+                                    </Rectangle>
+                                    <Rectangle>
+                                        <Rectangle.Fill>
+                                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                                <GradientStop Color="#000B0B0B" Offset="0.35"/>
+                                                <GradientStop Color="#DD0B0B0B" Offset="1"/>
                                             </LinearGradientBrush>
                                         </Rectangle.Fill>
                                     </Rectangle>

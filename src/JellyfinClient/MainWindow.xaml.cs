@@ -518,6 +518,31 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void LibrariesMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        if (_vm.Libraries.Count == 0)
+        {
+            menu.Items.Add(new MenuItem { Header = "Sin bibliotecas cargadas", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var lib in _vm.Libraries)
+            {
+                var target = lib;
+                var mi = new MenuItem { Header = lib.Name };
+                mi.Click += async (_, _) => await _vm.OpenLibraryAsync(target);
+                menu.Items.Add(mi);
+            }
+        }
+
+        if (sender is FrameworkElement fe)
+        {
+            menu.PlacementTarget = fe;
+        }
+        menu.IsOpen = true;
+    }
+
     private void AvatarButton_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
