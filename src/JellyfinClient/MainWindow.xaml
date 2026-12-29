@@ -505,6 +505,13 @@
                             IsEnabled="{Binding IsBusy, Converter={StaticResource InvertBool}}"
                             Click="LoginButton_Click"/>
 
+                    <Button Content="📂  Entrar sin conexión (Descargas)"
+                            Style="{StaticResource SecondaryButton}"
+                            Height="38"
+                            Margin="0,10,0,0"
+                            Visibility="{Binding HasLocalDownloads, Converter={StaticResource BoolToVis}}"
+                            Command="{Binding EnterOfflineModeCommand}"/>
+
                     <TextBlock Text="{Binding MpvStatusText}"
                                FontSize="11"
                                Foreground="{DynamicResource TextMuted}"
@@ -1067,7 +1074,75 @@
                             </ItemsControl>
 
                             <!-- Continuar viendo (Resume + Next Up) -->
-                            <StackPanel Margin="0,0,0,26">
+                            <!-- Accesos rápidos de Inicio (Vistas guardadas + Modo viaje) -->
+                            <DockPanel Margin="0,0,0,18">
+                                <Button DockPanel.Dock="Right"
+                                        Content="🎒  Modo viaje"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="12,6"
+                                        FontSize="12"
+                                        VerticalAlignment="Top"
+                                        ToolTip="Elige tu tiempo disponible y te proponemos una película o maratón de episodios"
+                                        Command="{Binding OpenMarathonPanelCommand}"/>
+                                <StackPanel Visibility="{Binding HasSavedSmartViews, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Vistas guardadas"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           Margin="0,0,0,8"/>
+                                <ItemsControl ItemsSource="{Binding SavedSmartViews}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource ChipBg}"
+                                                    BorderBrush="{DynamicResource Divider}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="14"
+                                                    Margin="0,0,8,6">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="{Binding Name}"
+                                                            ToolTip="{Binding SummaryTooltip}"
+                                                            Background="Transparent"
+                                                            Foreground="{DynamicResource TextPrimary}"
+                                                            BorderThickness="0"
+                                                            Padding="12,5,6,5"
+                                                            FontSize="12"
+                                                            Cursor="Hand"
+                                                            Command="{Binding DataContext.ApplySmartViewCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="✕"
+                                                            ToolTip="Eliminar vista"
+                                                            Background="Transparent"
+                                                            Foreground="{DynamicResource TextMuted}"
+                                                            BorderThickness="0"
+                                                            Padding="4,5,10,5"
+                                                            FontSize="11"
+                                                            Cursor="Hand"
+                                                            Command="{Binding DataContext.DeleteSmartViewCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                            <!-- Continuar viendo -->
+                            <StackPanel Grid.Row="{Binding ContinueWatchingRow}"
+                                        Margin="0,0,0,26"
+                                        Visibility="{Binding ShowContinueWatchingShelf, Converter={StaticResource BoolToVis}}">
                                 <DockPanel Margin="0,0,0,12">
                                     <TextBlock Text="Continuar viendo"
                                                FontSize="17"
@@ -1102,7 +1177,9 @@
                             </StackPanel>
 
                             <!-- Añadido recientemente por biblioteca -->
-                            <ItemsControl ItemsSource="{Binding LatestShelves}">
+                            <ItemsControl Grid.Row="{Binding LatestShelvesRow}"
+                                          ItemsSource="{Binding LatestShelves}"
+                                          Visibility="{Binding ShowLatestShelves, Converter={StaticResource BoolToVis}}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel Margin="0,0,0,26">
@@ -1147,8 +1224,10 @@
                             </ItemsControl>
 
                             <!-- Visto recientemente -->
-                            <StackPanel Margin="0,0,0,26"
-                                        Visibility="{Binding HasRecentlyPlayedItems, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Grid.Row="{Binding RecentlyPlayedRow}"
+                                        Margin="0,0,0,26"
+                                        Visibility="{Binding ShowRecentlyPlayedShelf, Converter={StaticResource BoolToVis}}">
+                                <StackPanel Visibility="{Binding HasRecentlyPlayedItems, Converter={StaticResource BoolToVis}}">
                                 <DockPanel Margin="0,0,0,12">
                                     <TextBlock Text="Visto recientemente"
                                                FontSize="17"
@@ -1174,7 +1253,9 @@
                                         </ItemsControl.ItemsPanel>
                                     </ItemsControl>
                                 </ScrollViewer>
+                                </StackPanel>
                             </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </ScrollViewer>
 
@@ -1231,6 +1312,14 @@
                                         VerticalAlignment="Center"
                                         Visibility="{Binding HasActiveLibraryFilters, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding ClearLibraryFiltersCommand}"/>
+                                <Button Content="★ Guardar vista"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="8,3"
+                                        FontSize="11.5"
+                                        Margin="8,2,0,0"
+                                        VerticalAlignment="Center"
+                                        ToolTip="Guardar los filtros actuales como acceso rápido"
+                                        Command="{Binding SaveCurrentSmartViewCommand}"/>
                             </StackPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Content="🎲"
@@ -1459,6 +1548,27 @@
                                     FontSize="12"
                                     Click="OpenDownloadsFolder_Click"/>
                         </DockPanel>
+                        <Border DockPanel.Dock="Top"
+                                Visibility="{Binding IsOfflineMode, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource Accent}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10"
+                                Margin="0,0,0,14">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right"
+                                        Content="↻  Reintentar conexión"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Padding="12,6"
+                                        FontSize="12"
+                                        Command="{Binding RetryConnectionCommand}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Modo sin conexión" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="El servidor no responde. Puedes seguir reproduciendo tus descargas locales." FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <DockPanel DockPanel.Dock="Top"
                                    Margin="0,0,0,12"
                                    Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}">
@@ -1678,52 +1788,60 @@
                                                       SelectedItem="{Binding DataContext.SelectedMediaSource, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
                                         </StackPanel>
 
-                                        <StackPanel Orientation="Horizontal">
+                                        <WrapPanel Orientation="Horizontal">
                                             <Button Content="{Binding PlayButtonLabel}"
                                                     Style="{StaticResource NetflixPlayButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     Command="{Binding DataContext.PlayItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
                                             <Button Content="↺   Desde el inicio"
                                                     Style="{StaticResource SecondaryButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}"
                                                     Command="{Binding DataContext.PlayItemFromStartCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
+                                            <Button Content="🎬  Tráiler"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,10,8"
+                                                    ToolTip="Reproducir tráiler"
+                                                    Visibility="{Binding HasTrailer, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.PlayTrailerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
                                             <Button Content="📺  Ir a la serie"
                                                     Style="{StaticResource SecondaryButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     Visibility="{Binding DataContext.IsDetailEpisode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
                                                     Command="{Binding DataContext.OpenSeriesOfEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
                                             <Button Content="{Binding FavoriteButtonLabel}"
                                                     Style="{StaticResource SecondaryButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     Command="{Binding DataContext.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
                                             <Button Content="{Binding PlayedButtonLabel}"
                                                     Style="{StaticResource SecondaryButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     Command="{Binding DataContext.TogglePlayedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
                                             <Button Content="➕  Cola"
                                                     Style="{StaticResource SecondaryButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     ToolTip="Añadir a la cola de reproducción"
                                                     Command="{Binding DataContext.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
                                             <Button Content="📑  Playlist"
                                                     Style="{StaticResource SecondaryButton}"
-                                                    Margin="0,0,10,0"
+                                                    Margin="0,0,10,8"
                                                     Tag="{Binding}"
                                                     ToolTip="Añadir a una playlist"
                                                     Click="AddToPlaylist_Click"/>
                                             <Button Content="⬇  Descargar"
                                                     Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,0,8"
                                                     ToolTip="Descargar para ver sin conexión"
                                                     Visibility="{Binding DataContext.IsDetailDownloadable, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
                                                     Command="{Binding DataContext.DownloadItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>
-                                        </StackPanel>
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Grid>
 
@@ -2119,6 +2237,44 @@
 
                             <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,16,0,0">
                                 <StackPanel>
+                                    <TextBlock Text="Estantes de Inicio" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Elige qué filas mostrar y en qué orden aparecen en la pantalla principal." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12"/>
+                                    <ItemsControl ItemsSource="{Binding HomeShelfConfigs}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,0,8">
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                        <Button Content="↑"
+                                                                Style="{StaticResource SecondaryButton}"
+                                                                Padding="9,3"
+                                                                FontSize="12"
+                                                                Margin="0,0,6,0"
+                                                                ToolTip="Subir"
+                                                                Command="{Binding DataContext.MoveHomeShelfUpCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding Key}"/>
+                                                        <Button Content="↓"
+                                                                Style="{StaticResource SecondaryButton}"
+                                                                Padding="9,3"
+                                                                FontSize="12"
+                                                                ToolTip="Bajar"
+                                                                Command="{Binding DataContext.MoveHomeShelfDownCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding Key}"/>
+                                                    </StackPanel>
+                                                    <CheckBox Content="{Binding Title}"
+                                                              IsChecked="{Binding IsVisible, Mode=OneWay}"
+                                                              Foreground="{DynamicResource TextPrimary}"
+                                                              VerticalAlignment="Center"
+                                                              Command="{Binding DataContext.ToggleHomeShelfCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              CommandParameter="{Binding Key}"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                                <StackPanel>
                                     <TextBlock Text="Estadísticas de visionado" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
                                     <TextBlock Text="{Binding WatchStatsSummary}" FontSize="13" Foreground="{DynamicResource TextSecondary}"/>
                                 </StackPanel>
@@ -2418,6 +2574,91 @@
                     <TextBlock Text="▶" FontSize="38" Foreground="#55FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
             </Border>
+            <!-- Marathon / Travel Mode Overlay -->
+            <Grid Visibility="{Binding ShowMarathonPanel, Converter={StaticResource BoolToVis}}"
+                  Background="#B3000000"
+                  Panel.ZIndex="45">
+                <Border Background="{DynamicResource BgCard}"
+                        BorderBrush="{DynamicResource Divider}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource CardCornerRadius}"
+                        MaxWidth="560"
+                        Margin="24"
+                        Padding="24"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <StackPanel MinWidth="460">
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right"
+                                    Content="✕"
+                                    Style="{StaticResource DockIconBtn}"
+                                    Command="{Binding CloseMarathonPanelCommand}"/>
+                            <TextBlock Text="🎒  Modo viaje / fin de semana"
+                                       FontSize="19"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="Elige cuánto tiempo tienes disponible y te proponemos una película o una secuencia de episodios sin ver."
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,14"/>
+                        <WrapPanel Margin="0,0,0,14">
+                            <Button Content="45 min" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"
+                                    Command="{Binding BuildMarathonPlanCommand}" CommandParameter="45"/>
+                            <Button Content="90 min" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"
+                                    Command="{Binding BuildMarathonPlanCommand}" CommandParameter="90"/>
+                            <Button Content="2 horas" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"
+                                    Command="{Binding BuildMarathonPlanCommand}" CommandParameter="120"/>
+                            <Button Content="3 horas" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"
+                                    Command="{Binding BuildMarathonPlanCommand}" CommandParameter="180"/>
+                            <Button Content="4 horas" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"
+                                    Command="{Binding BuildMarathonPlanCommand}" CommandParameter="240"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding MarathonSummary}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Accent}"
+                                   Margin="0,0,0,10"/>
+                        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="0,0,0,16">
+                            <ItemsControl ItemsSource="{Binding MarathonPlan}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource SurfaceSubtle}"
+                                                CornerRadius="6"
+                                                Padding="12,8"
+                                                Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right"
+                                                           Text="{Binding DurationText}"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           FontSize="12"
+                                                           VerticalAlignment="Center"/>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding CardTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Text="{Binding CardLine2}" FontSize="11.5" Foreground="{DynamicResource TextMuted}"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Cerrar"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="14,8"
+                                    Margin="0,0,10,0"
+                                    Command="{Binding CloseMarathonPanelCommand}"/>
+                            <Button Content="▶  Empezar plan"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Padding="16,8"
+                                    Command="{Binding StartMarathonPlanCommand}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Grid>
     </Grid>
 </Window>

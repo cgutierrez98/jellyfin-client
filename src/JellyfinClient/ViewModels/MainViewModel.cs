@@ -45,6 +45,9 @@ public sealed partial class MainViewModel : ObservableObject
             : Session.GitHubRepo;
         SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
         SelectedSkin = ThemeService.NormalizeSkin(Session.Skin);
+        RefreshHomeShelfConfigs();
+        RefreshSavedSmartViews();
+        RefreshLocalDownloads();
         RefreshSavedAccounts();
         CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
         RefreshMpvStatus();
@@ -90,6 +93,22 @@ public sealed partial class MainViewModel : ObservableObject
     public RangeObservableCollection<BaseItemDto> SimilarItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> PlaybackQueue { get; } = new();
     public RangeObservableCollection<SavedAccount> SavedAccounts { get; } = new();
+    public RangeObservableCollection<HomeShelfConfig> HomeShelfConfigs { get; } = new();
+    public RangeObservableCollection<SavedSmartView> SavedSmartViews { get; } = new();
+    public RangeObservableCollection<BaseItemDto> MarathonPlan { get; } = new();
+
+    [ObservableProperty] private bool _isOfflineMode;
+    [ObservableProperty] private bool _hasLocalDownloads;
+    [ObservableProperty] private bool _showMarathonPanel;
+    [ObservableProperty] private int _marathonMinutes = 120;
+    [ObservableProperty] private string _marathonSummary = string.Empty;
+    [ObservableProperty] private bool _hasSavedSmartViews;
+    [ObservableProperty] private bool _showContinueWatchingShelf = true;
+    [ObservableProperty] private bool _showLatestShelves = true;
+    [ObservableProperty] private bool _showRecentlyPlayedShelf = true;
+    [ObservableProperty] private int _continueWatchingRow;
+    [ObservableProperty] private int _latestShelvesRow = 1;
+    [ObservableProperty] private int _recentlyPlayedRow = 2;
 
     private readonly List<BaseItemDto> _allLoadedLibraryItems = new();
 
@@ -579,6 +598,22 @@ public sealed partial class MainViewModel : ObservableObject
                        ?? LatestShelves.SelectMany(s => s.Items).FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.BackdropUrl))
                        ?? ResumeItems.FirstOrDefault()
                        ?? LatestShelves.SelectMany(s => s.Items).FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException)
+        {
+            RefreshLocalDownloads();
+            if (HasLocalDownloads)
+            {
+                IsOfflineMode = true;
+                IsAuthenticated = true;
+                CurrentPage = "Downloads";
+                StatusMessage = "Servidor no disponible · Modo sin conexión (solo descargas)";
+                ErrorMessage = string.Empty;
+            }
+            else
+            {
+                ErrorMessage = $"No se pudo conectar al servidor: {ex.Message}";
+            }
         }
         catch (Exception ex)
         {
@@ -1593,6 +1628,9 @@ public sealed partial class MainViewModel : ObservableObject
             : Session.GitHubRepo;
         SelectedTheme = ThemeService.NormalizeTheme(Session.Theme);
         SelectedSkin = ThemeService.NormalizeSkin(Session.Skin);
+        RefreshHomeShelfConfigs();
+        RefreshSavedSmartViews();
+        RefreshLocalDownloads();
         RefreshSavedAccounts();
         _ = LoadWatchStatsAsync();
         NavigateTo("Settings");
@@ -1672,12 +1710,363 @@ public sealed partial class MainViewModel : ObservableObject
         _watchStatsFetchedAtUtc = default;
     }
 
+    private static string GetHomeShelfTitle(string key) => key switch
+    {
+        HomeShelfConfig.ContinueWatchingKey => "Continuar viendo",
+        HomeShelfConfig.LatestKey => "Añadido recientemente por biblioteca",
+        HomeShelfConfig.RecentlyPlayedKey => "Visto recientemente",
+        _ => key
+    };
+
+    private void NormalizeHomeShelfState()
+    {
+        var order = Session.HomeShelfOrder
+            .Where(k => HomeShelfConfig.DefaultOrder.Contains(k))
+            .Distinct()
+            .ToList();
+        foreach (var k in HomeShelfConfig.DefaultOrder)
+        {
+            if (!order.Contains(k)) order.Add(k);
+        }
+        Session.HomeShelfOrder = order;
+    }
+
+    public void RefreshHomeShelfConfigs()
+    {
+        NormalizeHomeShelfState();
+        var hidden = new HashSet<string>(Session.HiddenHomeShelves, StringComparer.OrdinalIgnoreCase);
+        var list = Session.HomeShelfOrder.Select(k => new HomeShelfConfig
+        {
+            Key = k,
+            Title = GetHomeShelfTitle(k),
+            IsVisible = !hidden.Contains(k)
+        }).ToList();
+        HomeShelfConfigs.ReplaceAll(list);
+
+        ContinueWatchingRow = Session.HomeShelfOrder.IndexOf(HomeShelfConfig.ContinueWatchingKey);
+        LatestShelvesRow = Session.HomeShelfOrder.IndexOf(HomeShelfConfig.LatestKey);
+        RecentlyPlayedRow = Session.HomeShelfOrder.IndexOf(HomeShelfConfig.RecentlyPlayedKey);
+        ShowContinueWatchingShelf = !hidden.Contains(HomeShelfConfig.ContinueWatchingKey);
+        ShowLatestShelves = !hidden.Contains(HomeShelfConfig.LatestKey);
+        ShowRecentlyPlayedShelf = !hidden.Contains(HomeShelfConfig.RecentlyPlayedKey);
+    }
+
+    [RelayCommand]
+    public void MoveHomeShelfUp(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        NormalizeHomeShelfState();
+        var idx = Session.HomeShelfOrder.IndexOf(key);
+        if (idx <= 0) return;
+        (Session.HomeShelfOrder[idx - 1], Session.HomeShelfOrder[idx]) = (Session.HomeShelfOrder[idx], Session.HomeShelfOrder[idx - 1]);
+        _sessionStore.Save(Session);
+        RefreshHomeShelfConfigs();
+    }
+
+    [RelayCommand]
+    public void MoveHomeShelfDown(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        NormalizeHomeShelfState();
+        var idx = Session.HomeShelfOrder.IndexOf(key);
+        if (idx < 0 || idx >= Session.HomeShelfOrder.Count - 1) return;
+        (Session.HomeShelfOrder[idx + 1], Session.HomeShelfOrder[idx]) = (Session.HomeShelfOrder[idx], Session.HomeShelfOrder[idx + 1]);
+        _sessionStore.Save(Session);
+        RefreshHomeShelfConfigs();
+    }
+
+    [RelayCommand]
+    public void ToggleHomeShelf(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        var existing = Session.HiddenHomeShelves.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+            Session.HiddenHomeShelves.Remove(existing);
+        else
+            Session.HiddenHomeShelves.Add(key);
+        _sessionStore.Save(Session);
+        RefreshHomeShelfConfigs();
+    }
+
+    public void RefreshSavedSmartViews()
+    {
+        SavedSmartViews.ReplaceAll(Session.SavedSmartViews.ToList());
+        HasSavedSmartViews = SavedSmartViews.Count > 0;
+    }
+
+    [RelayCommand]
+    public void SaveCurrentSmartView()
+    {
+        if (SelectedLibrary is null) return;
+        var parts = new List<string> { SelectedLibrary.Name };
+        if (SelectedResolution != "Todas") parts.Add(SelectedResolution);
+        if (SelectedGenre != "Todos") parts.Add(SelectedGenre);
+        if (SelectedYear != "Todos") parts.Add(SelectedYear);
+        if (SelectedFilter == "IsUnplayed") parts.Add("Sin ver");
+        else if (SelectedFilter == "IsResumable") parts.Add("Empezados");
+        else if (SelectedFilter == "IsFavorite") parts.Add("Favoritos");
+
+        var name = string.Join(" · ", parts);
+        if (Session.SavedSmartViews.Any(v =>
+                v.LibraryId == SelectedLibrary.Id &&
+                v.Filter == SelectedFilter &&
+                v.Genre == SelectedGenre &&
+                v.Year == SelectedYear &&
+                v.Resolution == SelectedResolution &&
+                v.Sort == SelectedSort))
+        {
+            StatusMessage = "Esta vista ya está guardada.";
+            return;
+        }
+
+        Session.SavedSmartViews.Add(new SavedSmartView
+        {
+            Name = name,
+            LibraryId = SelectedLibrary.Id,
+            LibraryName = SelectedLibrary.Name,
+            Filter = SelectedFilter,
+            Genre = SelectedGenre,
+            Year = SelectedYear,
+            Resolution = SelectedResolution,
+            Sort = SelectedSort
+        });
+        _sessionStore.Save(Session);
+        RefreshSavedSmartViews();
+        StatusMessage = $"Vista guardada: {name}";
+    }
+
+    [RelayCommand]
+    public async Task ApplySmartViewAsync(SavedSmartView? view)
+    {
+        if (view is null) return;
+        var lib = Libraries.FirstOrDefault(l => l.Id == view.LibraryId);
+        if (lib is null)
+        {
+            ErrorMessage = "La biblioteca de esta vista ya no existe.";
+            return;
+        }
+
+        SelectedLibrary = lib;
+        SelectedLibraryId = lib.Id;
+        SelectedFilter = string.IsNullOrWhiteSpace(view.Filter) ? "All" : view.Filter;
+        SelectedGenre = string.IsNullOrWhiteSpace(view.Genre) ? "Todos" : view.Genre;
+        SelectedYear = string.IsNullOrWhiteSpace(view.Year) ? "Todos" : view.Year;
+        SelectedResolution = string.IsNullOrWhiteSpace(view.Resolution) ? "Todas" : view.Resolution;
+        SelectedSort = string.IsNullOrWhiteSpace(view.Sort) ? "SortName" : view.Sort;
+        SelectedLetter = string.Empty;
+        NavigateTo("Library");
+        await ReloadLibraryItemsAsync();
+    }
+
+    [RelayCommand]
+    public void DeleteSmartView(SavedSmartView? view)
+    {
+        if (view is null) return;
+        Session.SavedSmartViews.RemoveAll(v => v.Id == view.Id);
+        _sessionStore.Save(Session);
+        RefreshSavedSmartViews();
+    }
+
+    [RelayCommand]
+    public async Task PlayTrailerAsync(BaseItemDto? item)
+    {
+        if (item is null || !IsAuthenticated) return;
+        try
+        {
+            if ((item.LocalTrailerCount ?? 0) > 0)
+            {
+                var locals = await _api.GetLocalTrailersAsync(item.Id);
+                var trailer = locals.FirstOrDefault();
+                if (trailer is not null)
+                {
+                    PlayItemRequested?.Invoke(trailer, 0);
+                    return;
+                }
+            }
+
+            var remoteUrl = item.RemoteTrailers.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.Url))?.Url;
+            if (!string.IsNullOrWhiteSpace(remoteUrl) &&
+                (remoteUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 remoteUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(remoteUrl)
+                {
+                    UseShellExecute = true
+                });
+                return;
+            }
+
+            ErrorMessage = "No hay tráiler disponible para este título.";
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Error playing trailer", ex);
+            ErrorMessage = "No se pudo abrir el tráiler.";
+        }
+    }
+
     [RelayCommand]
     public void SignOut()
     {
         _sessionStore.ClearAuth(Session);
         ClearUserCollections();
+        IsOfflineMode = false;
         IsAuthenticated = false;
         CurrentPage = "Home";
+    }
+
+    public void RefreshLocalDownloads()
+    {
+        try
+        {
+            var items = _downloadService.LoadAll();
+            DownloadedItems.ReplaceAll(items);
+            HasLocalDownloads = DownloadedItems.Count > 0;
+        }
+        catch
+        {
+            HasLocalDownloads = DownloadedItems.Count > 0;
+        }
+    }
+
+    [RelayCommand]
+    public void EnterOfflineMode()
+    {
+        RefreshLocalDownloads();
+        if (!HasLocalDownloads)
+        {
+            ErrorMessage = "No hay descargas locales disponibles para ver sin conexión.";
+            return;
+        }
+
+        IsOfflineMode = true;
+        IsAuthenticated = true;
+        ErrorMessage = string.Empty;
+        StatusMessage = "Modo sin conexión activado · Mostrando descargas locales.";
+        CurrentPage = "Downloads";
+    }
+
+    [RelayCommand]
+    public async Task RetryConnectionAsync()
+    {
+        IsOfflineMode = false;
+        ErrorMessage = string.Empty;
+        await LoadHomeAsync();
+    }
+
+    [RelayCommand]
+    public async Task OpenMarathonPanelAsync()
+    {
+        ShowMarathonPanel = true;
+        await BuildMarathonPlanAsync(MarathonMinutes.ToString());
+    }
+
+    [RelayCommand]
+    public void CloseMarathonPanel() => ShowMarathonPanel = false;
+
+    [RelayCommand]
+    public async Task BuildMarathonPlanAsync(string? minutesStr)
+    {
+        if (int.TryParse(minutesStr, out var parsed) && parsed >= 20)
+        {
+            MarathonMinutes = parsed;
+        }
+
+        var maxTicks = TimeSpan.FromMinutes(MarathonMinutes).Ticks;
+        var candidates = new List<BaseItemDto>();
+        candidates.AddRange(ResumeItems.Where(i => !i.IsPlayed && i.RunTimeTicks > 0));
+        candidates.AddRange(LatestShelves.SelectMany(s => s.Items).Where(i => !i.IsPlayed && i.RunTimeTicks > 0));
+
+        if (IsAuthenticated && candidates.Count < 6)
+        {
+            try
+            {
+                var libIds = Libraries.Select(l => l.Id).Take(3).ToList();
+                foreach (var libId in libIds)
+                {
+                    var page = await _api.GetLibraryItemsPageAsync(libId, sortBy: "Random", sortOrder: "Ascending", filter: "IsUnplayed", limit: 24);
+                    candidates.AddRange(page.Items.Where(i => i.RunTimeTicks > 0));
+                }
+            }
+            catch
+            {
+                // Keep local candidates
+            }
+        }
+
+        var unique = candidates
+            .GroupBy(i => i.Id)
+            .Select(g => g.First())
+            .Where(i => (i.RunTimeTicks ?? 0) > 0 && (i.RunTimeTicks ?? 0) <= maxTicks)
+            .ToList();
+
+        var plan = new List<BaseItemDto>();
+        long totalTicks = 0;
+
+        // Prefer either one movie close to the time budget, or a greedy sequence of episodes
+        var bestMovie = unique
+            .Where(i => i.IsMovie)
+            .OrderByDescending(i => i.RunTimeTicks ?? 0)
+            .FirstOrDefault();
+
+        var episodes = unique
+            .Where(i => i.IsEpisode)
+            .OrderByDescending(i => i.HasProgress)
+            .ThenBy(i => i.RunTimeTicks ?? 0)
+            .ToList();
+
+        if (bestMovie is not null && (MarathonMinutes >= 85 || episodes.Count == 0))
+        {
+            plan.Add(bestMovie);
+            totalTicks = bestMovie.RunTimeTicks ?? 0;
+        }
+        else
+        {
+            foreach (var ep in episodes)
+            {
+                var t = ep.RunTimeTicks ?? 0;
+                if (totalTicks + t <= maxTicks)
+                {
+                    plan.Add(ep);
+                    totalTicks += t;
+                }
+                if (plan.Count >= 6) break;
+            }
+
+            if (plan.Count == 0 && bestMovie is not null)
+            {
+                plan.Add(bestMovie);
+                totalTicks = bestMovie.RunTimeTicks ?? 0;
+            }
+        }
+
+        MarathonPlan.ReplaceAll(plan);
+        if (plan.Count == 0)
+        {
+            MarathonSummary = $"No encontré títulos sin ver que encajen en {MarathonMinutes} min.";
+        }
+        else
+        {
+            var totalMin = (int)Math.Round(TimeSpan.FromTicks(totalTicks).TotalMinutes);
+            MarathonSummary = plan.Count == 1
+                ? $"1 título recomendado · ~{totalMin} min (de {MarathonMinutes} min)"
+                : $"{plan.Count} episodios encadenados · ~{totalMin} min (de {MarathonMinutes} min)";
+        }
+    }
+
+    [RelayCommand]
+    public void StartMarathonPlan()
+    {
+        if (MarathonPlan.Count == 0) return;
+        PlaybackQueue.Clear();
+        foreach (var item in MarathonPlan.Skip(1))
+        {
+            PlaybackQueue.Add(item);
+        }
+        HasQueueItems = PlaybackQueue.Count > 0;
+        QueueButtonLabel = HasQueueItems ? $"≡ Cola ({PlaybackQueue.Count})" : "≡ Cola";
+        var first = MarathonPlan[0];
+        ShowMarathonPanel = false;
+        PlayItemRequested?.Invoke(first, 0);
     }
 }

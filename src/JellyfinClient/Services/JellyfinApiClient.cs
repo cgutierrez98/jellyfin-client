@@ -436,11 +436,20 @@ public sealed class JellyfinApiClient : IDisposable
     public async Task<BaseItemDto> GetItemAsync(string itemId, CancellationToken ct = default)
     {
         EnsureAuthenticated();
-        var url = $"{_serverUrl}/Users/{_userId}/Items/{Uri.EscapeDataString(itemId)}?Fields=Overview,Genres,People,MediaSources,MediaStreams,PrimaryImageAspectRatio,Trickplay";
+        var url = $"{_serverUrl}/Users/{_userId}/Items/{Uri.EscapeDataString(itemId)}?Fields=Overview,Genres,People,MediaSources,MediaStreams,PrimaryImageAspectRatio,Trickplay,RemoteTrailers,LocalTrailerCount";
         var item = await GetJsonSafeAsync<BaseItemDto>(url, ct)
                    ?? throw new InvalidOperationException("No se pudo obtener la información del elemento.");
         PopulateImageUrls(item);
         return item;
+    }
+
+    public async Task<List<BaseItemDto>> GetLocalTrailersAsync(string itemId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Users/{_userId}/Items/{Uri.EscapeDataString(itemId)}/LocalTrailers";
+        var items = await GetJsonSafeAsync<List<BaseItemDto>>(url, ct) ?? new List<BaseItemDto>();
+        PopulateImageUrls(items);
+        return items;
     }
 
     public async Task<List<BaseItemDto>> GetSeasonsAsync(string seriesId, CancellationToken ct = default)

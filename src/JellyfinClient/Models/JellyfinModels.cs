@@ -19,6 +19,9 @@ public sealed class SessionData
     public Dictionary<string, SeriesTrackPreference> SeriesTrackPreferences { get; set; } = new();
     public List<SavedAccount> SavedAccounts { get; set; } = new();
     public List<string> HiddenContinueWatchingIds { get; set; } = new();
+    public List<string> HomeShelfOrder { get; set; } = new();
+    public List<string> HiddenHomeShelves { get; set; } = new();
+    public List<SavedSmartView> SavedSmartViews { get; set; } = new();
     public string? GitHubRepo { get; set; } = Services.UpdateService.DefaultGitHubRepo;
     public string Theme { get; set; } = Services.ThemeService.DarkTheme;
     public string Skin { get; set; } = Services.ThemeService.ClassicSkin;
@@ -90,6 +93,11 @@ public sealed class BaseItemDto
     public List<MediaStreamDto> MediaStreams { get; set; } = new();
     public List<PersonDto> People { get; set; } = new();
     public Dictionary<string, Dictionary<string, TrickplayInfoDto>>? Trickplay { get; set; }
+    public int? LocalTrailerCount { get; set; }
+    public List<RemoteTrailerDto> RemoteTrailers { get; set; } = new();
+
+    [JsonIgnore]
+    public bool HasTrailer => (LocalTrailerCount ?? 0) > 0 || RemoteTrailers.Any(t => !string.IsNullOrWhiteSpace(t.Url));
 
     [JsonIgnore]
     public string? PosterUrl { get; set; }
@@ -513,4 +521,51 @@ public sealed class MpvTrack
             return parts.Count > 0 ? string.Join(" · ", parts) : $"Pista {Id}";
         }
     }
+}
+
+public sealed class RemoteTrailerDto
+{
+    public string? Url { get; set; }
+    public string? Name { get; set; }
+}
+
+public sealed class SavedSmartView
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = string.Empty;
+    public string LibraryId { get; set; } = string.Empty;
+    public string LibraryName { get; set; } = string.Empty;
+    public string Filter { get; set; } = "All";
+    public string Genre { get; set; } = "Todos";
+    public string Year { get; set; } = "Todos";
+    public string Resolution { get; set; } = "Todas";
+    public string Sort { get; set; } = "SortName";
+
+    [JsonIgnore]
+    public string SummaryTooltip
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(LibraryName)) parts.Add(LibraryName);
+            if (Filter != "All") parts.Add(Filter);
+            if (Genre != "Todos") parts.Add(Genre);
+            if (Year != "Todos") parts.Add(Year);
+            if (Resolution != "Todas") parts.Add(Resolution);
+            return parts.Count > 0 ? string.Join(" · ", parts) : Name;
+        }
+    }
+}
+
+public sealed class HomeShelfConfig
+{
+    public const string ContinueWatchingKey = "ContinueWatching";
+    public const string LatestKey = "Latest";
+    public const string RecentlyPlayedKey = "RecentlyPlayed";
+
+    public static readonly string[] DefaultOrder = [ContinueWatchingKey, LatestKey, RecentlyPlayedKey];
+
+    public string Key { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public bool IsVisible { get; set; } = true;
 }

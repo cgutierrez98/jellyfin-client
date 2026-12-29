@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private readonly MpvController _mpv = new();
     private readonly TrayIconService _tray = new();
     private readonly SmtcService _smtc = new();
+    private GamepadService? _gamepad;
     private readonly DispatcherTimer _progressReportTimer;
     private readonly DispatcherTimer _upNextTimer;
     private readonly DispatcherTimer _globalToastTimer;
@@ -307,6 +308,9 @@ public partial class MainWindow : Window
         _smtc.PreviousRequested += () => Dispatcher.BeginInvoke(async () => await PlayPreviousEpisodeAsync());
         _smtc.StopRequested += () => Dispatcher.BeginInvoke(async () => await StopPlaybackAndExitAsync());
         _smtc.Initialize(this);
+        _gamepad = new GamepadService(Dispatcher);
+        _gamepad.ActionTriggered += OnGamepadAction;
+        _gamepad.Start();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
@@ -2764,6 +2768,123 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnGamepadAction(GamepadAction action)
+    {
+        try
+        {
+            if (_vm.IsPlayerActive && !_isMiniPlayer)
+            {
+                switch (action)
+                {
+                    case GamepadAction.A:
+                    case GamepadAction.Start:
+                        await _mpv.TogglePauseAsync();
+                        break;
+                    case GamepadAction.B:
+                        await StopPlaybackAndExitAsync();
+                        break;
+                    case GamepadAction.LeftShoulder:
+                        await _mpv.SeekRelativeAsync(-10);
+                        break;
+                    case GamepadAction.RightShoulder:
+                        await _mpv.SeekRelativeAsync(30);
+                        break;
+                    case GamepadAction.Up:
+                        _volume = Math.Clamp(_volume + 5, 0, 150);
+                        await _mpv.SetVolumeAsync(_volume);
+                        ShowGlobalToast($"Volumen: {_volume:0}%");
+                        break;
+                    case GamepadAction.Down:
+                        _volume = Math.Clamp(_volume - 5, 0, 150);
+                        await _mpv.SetVolumeAsync(_volume);
+                        ShowGlobalToast($"Volumen: {_volume:0}%");
+                        break;
+                    case GamepadAction.X:
+                        if (_activeSegment is not null)
+                            await SkipActiveSegmentAsync();
+                        break;
+                    case GamepadAction.Y:
+                        await CycleSubtitleTrackFromGamepadAsync();
+                        break;
+                    case GamepadAction.Back:
+                        ToggleFullscreen();
+                        break;
+                }
+                return;
+            }
+
+            switch (action)
+            {
+                case GamepadAction.Up:
+                    MoveFocusDirection(FocusNavigationDirection.Up);
+                    break;
+                case GamepadAction.Down:
+                    MoveFocusDirection(FocusNavigationDirection.Down);
+                    break;
+                case GamepadAction.Left:
+                    MoveFocusDirection(FocusNavigationDirection.Left);
+                    break;
+                case GamepadAction.Right:
+                    MoveFocusDirection(FocusNavigationDirection.Right);
+                    break;
+                case GamepadAction.A:
+                    if (Keyboard.FocusedElement is Button btn)
+                    {
+                        btn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    }
+                    break;
+                case GamepadAction.B:
+                    if (_vm.ShowMarathonPanel)
+                        _vm.CloseMarathonPanel();
+                    else
+                        _vm.NavigateBack();
+                    break;
+                case GamepadAction.Start:
+                    if (_vm.CurrentPage == "Home")
+                        _ = _vm.OpenMarathonPanelAsync();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Gamepad action failed", ex);
+        }
+    }
+
+    private void MoveFocusDirection(FocusNavigationDirection dir)
+    {
+        if (Keyboard.FocusedElement is UIElement focused)
+        {
+            focused.MoveFocus(new TraversalRequest(dir));
+        }
+        else
+        {
+            MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+        }
+    }
+
+    private async Task CycleSubtitleTrackFromGamepadAsync()
+    {
+        var subs = _lastTracks.Where(t => string.Equals(t.Type, "sub", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (subs.Count == 0)
+        {
+            ShowGlobalToast("Sin subtítulos disponibles");
+            return;
+        }
+        var currentIdx = subs.FindIndex(t => t.IsSelected);
+        if (currentIdx >= subs.Count - 1)
+        {
+            await _mpv.SetSubtitleTrackAsync(0);
+            ShowGlobalToast("Subtítulos: Desactivados");
+        }
+        else
+        {
+            var next = subs[currentIdx + 1];
+            await _mpv.SetSubtitleTrackAsync(next.Id);
+            ShowGlobalToast($"Subtítulos: {next.DisplayName}");
+        }
+    }
+
     private async void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
         if (_isClosingComplete)
@@ -2783,6 +2904,7 @@ public partial class MainWindow : Window
         }
         _activeScrolls.Clear();
         _smtc.Dispose();
+        _gamepad?.Dispose();
         _tray.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _progressReportTimer.Stop();
