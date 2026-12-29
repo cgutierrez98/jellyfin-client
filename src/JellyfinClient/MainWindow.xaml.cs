@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     private readonly TrayIconService _tray = new();
     private readonly SmtcService _smtc = new();
     private GamepadService? _gamepad;
+    private RemoteSessionService? _remoteSession;
     private readonly DispatcherTimer _progressReportTimer;
     private readonly DispatcherTimer _upNextTimer;
     private readonly DispatcherTimer _globalToastTimer;
@@ -311,6 +312,71 @@ public partial class MainWindow : Window
         _gamepad = new GamepadService(Dispatcher);
         _gamepad.ActionTriggered += OnGamepadAction;
         _gamepad.Start();
+        _remoteSession = new RemoteSessionService(_api);
+        _remoteSession.PlayRequested += cmd => Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                var item = await _api.GetItemAsync(cmd.ItemId);
+                await StartPlaybackAsync(item, cmd.StartSeconds);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Remote PlayRequested failed", ex);
+            }
+        });
+        _remoteSession.PlaystateCommandReceived += (cmd, seekSec) => Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                switch (cmd)
+                {
+                    case "PlayPause": await _mpv.TogglePauseAsync(); break;
+                    case "Pause": await _mpv.SetPauseAsync(true); break;
+                    case "Unpause": await _mpv.SetPauseAsync(false); break;
+                    case "Stop": await StopPlaybackAndExitAsync(); break;
+                    case "Rewind": await _mpv.SeekRelativeAsync(-10); break;
+                    case "FastForward": await _mpv.SeekRelativeAsync(10); break;
+                    case "NextTrack": await PlayNextEpisodeAsync(); break;
+                    case "PreviousTrack": await PlayPreviousEpisodeAsync(); break;
+                    case "Seek":
+                        if (seekSec.HasValue) await _mpv.SeekAbsoluteAsync(Math.Max(0, seekSec.Value));
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Remote Playstate command failed", ex);
+            }
+        });
+        _remoteSession.GeneralCommandReceived += cmd => Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                switch (cmd)
+                {
+                    case "VolumeUp":
+                        _volume = Math.Clamp(_volume + 5, 0, 150);
+                        await _mpv.SetVolumeAsync(_volume);
+                        ShowGlobalToast($"Volumen: {_volume:0}%");
+                        break;
+                    case "VolumeDown":
+                        _volume = Math.Clamp(_volume - 5, 0, 150);
+                        await _mpv.SetVolumeAsync(_volume);
+                        ShowGlobalToast($"Volumen: {_volume:0}%");
+                        break;
+                    case "ToggleMute":
+                    case "Mute":
+                        await _mpv.ToggleMuteAsync();
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Remote GeneralCommand failed", ex);
+            }
+        });
+        _remoteSession.StartOrRestart();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
@@ -2905,6 +2971,7 @@ public partial class MainWindow : Window
         _activeScrolls.Clear();
         _smtc.Dispose();
         _gamepad?.Dispose();
+        _remoteSession?.Dispose();
         _tray.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _progressReportTimer.Stop();

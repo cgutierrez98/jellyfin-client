@@ -822,6 +822,24 @@ public sealed class JellyfinApiClient : IDisposable
         using var _ = await _http.DeleteAsync($"{_serverUrl}/Users/{_userId}/FavoriteItems/{Uri.EscapeDataString(itemId)}", ct);
     }
 
+    public async Task ReportCapabilitiesAsync(CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var payload = new
+        {
+            PlayableMediaTypes = new[] { "Video" },
+            SupportedCommands = new[]
+            {
+                "PlayPause", "Pause", "Unpause", "Stop", "Seek",
+                "Rewind", "FastForward", "NextTrack", "PreviousTrack",
+                "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
+            },
+            SupportsMediaControl = true,
+            SupportsPersistentIdentifier = true
+        };
+        using var _ = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Capabilities/Full", payload, JsonOptions, ct);
+    }
+
     private void EnsureAuthenticated()
     {
         if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(_userId) || string.IsNullOrWhiteSpace(_accessToken))
