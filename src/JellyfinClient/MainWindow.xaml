@@ -1862,6 +1862,10 @@
                                     <CheckBox Content="Reproducir automáticamente el siguiente episodio"
                                               IsChecked="{Binding AutoPlayNext}"
                                               Foreground="{DynamicResource TextPrimary}"
+                                              Margin="0,0,0,8"/>
+                                    <CheckBox Content="Saltar intro y créditos automáticamente"
+                                              IsChecked="{Binding AutoSkipIntro}"
+                                              Foreground="{DynamicResource TextPrimary}"
                                               Margin="0,0,0,14"/>
                                     <TextBlock Text="Calidad de reproducción (red remota)" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                                     <ComboBox x:Name="QualityCombo"
@@ -2163,6 +2167,32 @@
                   Visibility="{Binding IsPlayerActive, Converter={StaticResource BoolToVis}}">
                 <controls:MpvHost x:Name="MpvSurface"/>
             </Grid>
+
+            <!-- 5. GPU-ACCELERATED TRANSITION PROXY FOR SMOOTH MINI-PLAYER ANIMATION (avoids mpv DXGI ResizeBuffers stutter) -->
+            <Border x:Name="PlayerTransitionProxy"
+                    Grid.Row="0"
+                    Grid.RowSpan="3"
+                    Background="#0A0A0A"
+                    BorderBrush="#66E50914"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    ClipToBounds="True"
+                    Panel.ZIndex="35"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    RenderTransformOrigin="0,0"
+                    CacheMode="BitmapCache">
+                <Border.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="ProxyScale" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="ProxyTranslate" X="0" Y="0"/>
+                    </TransformGroup>
+                </Border.RenderTransform>
+                <Grid>
+                    <Image x:Name="ProxyBackdropImg" Stretch="UniformToFill" Opacity="0.45" RenderOptions.BitmapScalingMode="Linear"/>
+                    <TextBlock Text="▶" FontSize="38" Foreground="#55FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
 </Window>

@@ -13,6 +13,7 @@ public sealed class SessionData
     public string? CustomMpvPath { get; set; }
     public int MaxStreamingBitrateMbps { get; set; } = 0; // 0 = Direct Play (Original)
     public bool AutoPlayNext { get; set; } = true;
+    public bool AutoSkipIntro { get; set; } = false;
     public string? PreferredAudioLang { get; set; }
     public string? PreferredSubLang { get; set; }
     public Dictionary<string, SeriesTrackPreference> SeriesTrackPreferences { get; set; } = new();

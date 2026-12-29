@@ -242,17 +242,110 @@ public sealed class JellyfinApiClient : IDisposable
     public async Task<List<MediaSegmentDto>> GetMediaSegmentsAsync(string itemId, CancellationToken ct = default)
     {
         EnsureAuthenticated();
+        var segments = new List<MediaSegmentDto>();
+
+        // 1. Native Jellyfin 10.10+ MediaSegments API
         try
         {
-            var url = $"{_serverUrl}/MediaSegments/{Uri.EscapeDataString(itemId)}?includeSegmentTypes=Intro,Outro,Recap";
+            var url = $"{_serverUrl}/MediaSegments/{Uri.EscapeDataString(itemId)}?includeSegmentTypes=Intro,Outro,Recap,Preview";
             var result = await GetJsonSafeAsync<MediaSegmentsResponse>(url, ct);
-            return result?.Items ?? new List<MediaSegmentDto>();
+            if (result?.Items is { Count: > 0 })
+            {
+                return result.Items;
+            }
         }
         catch
         {
-            // Server may be < 10.10 or have no segments plugin.
-            return new List<MediaSegmentDto>();
+            // Server may be < 10.10 or have no native MediaSegments provider.
         }
+
+        // 2. Fallback: Intro Skipper plugin (/Episode/{id}/IntroSkipperSegments)
+        try
+        {
+            var url = $"{_serverUrl}/Episode/{Uri.EscapeDataString(itemId)}/IntroSkipperSegments";
+            using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var json = await response.Content.ReadAsStringAsync(ct);
+                segments = ParseIntroSkipperJson(itemId, json);
+                if (segments.Count > 0)
+                {
+                    return segments;
+                }
+            }
+        }
+        catch
+        {
+            // Optional plugin endpoint.
+        }
+
+        // 3. Legacy fallback: Intro Skipper (/Episode/{id}/IntroTimestamps)
+        try
+        {
+            var url = $"{_serverUrl}/Episode/{Uri.EscapeDataString(itemId)}/IntroTimestamps";
+            using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var json = await response.Content.ReadAsStringAsync(ct);
+                segments = ParseIntroSkipperJson(itemId, json);
+            }
+        }
+        catch
+        {
+            // Optional plugin endpoint.
+        }
+
+        return segments;
+    }
+
+    public static List<MediaSegmentDto> ParseIntroSkipperJson(string itemId, string json)
+    {
+        var list = new List<MediaSegmentDto>();
+        if (string.IsNullOrWhiteSpace(json)) return list;
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return list;
+
+            static void TryAddSegment(List<MediaSegmentDto> dest, string id, string type, System.Text.Json.JsonElement el)
+            {
+                if (el.ValueKind != System.Text.Json.JsonValueKind.Object) return;
+                if (el.TryGetProperty("IntroStart", out var sProp) && sProp.TryGetDouble(out var start) &&
+                    el.TryGetProperty("IntroEnd", out var eProp) && eProp.TryGetDouble(out var end) &&
+                    end > start + 2)
+                {
+                    dest.Add(new MediaSegmentDto
+                    {
+                        Id = $"is-{type.ToLowerInvariant()}-{id}",
+                        ItemId = id,
+                        Type = type,
+                        StartTicks = TimeSpan.FromSeconds(Math.Max(0, start)).Ticks,
+                        EndTicks = TimeSpan.FromSeconds(end).Ticks
+                    });
+                }
+            }
+
+            // Modern IntroSkipperSegments dictionary: { "Introduction": {...}, "Credits": {...}, "Recap": {...} }
+            if (root.TryGetProperty("Introduction", out var introEl)) TryAddSegment(list, itemId, "Intro", introEl);
+            if (root.TryGetProperty("Intro", out var introEl2)) TryAddSegment(list, itemId, "Intro", introEl2);
+            if (root.TryGetProperty("Credits", out var credEl)) TryAddSegment(list, itemId, "Outro", credEl);
+            if (root.TryGetProperty("Outro", out var outroEl)) TryAddSegment(list, itemId, "Outro", outroEl);
+            if (root.TryGetProperty("Recap", out var recapEl)) TryAddSegment(list, itemId, "Recap", recapEl);
+
+            // Legacy IntroTimestamps flat object: { "IntroStart": 10.5, "IntroEnd": 95.0 }
+            if (list.Count == 0)
+            {
+                TryAddSegment(list, itemId, "Intro", root);
+            }
+        }
+        catch
+        {
+            // Ignore malformed plugin payloads.
+        }
+
+        return list;
     }
 
     public async Task<List<BaseItemDto>> GetLibraryItemsAsync(

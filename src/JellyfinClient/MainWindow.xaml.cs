@@ -90,6 +90,8 @@ public partial class MainWindow : Window
     private bool _preferredTracksApplied;
     private bool _isClosingComplete;
     private EventHandler? _activePlayerAnim;
+    private int _proxyAnimGen;
+    private bool _suppressNextPageTransition;
     private string _pageBeforePlayer = "Home";
 
     public MainWindow()
@@ -639,14 +641,7 @@ public partial class MainWindow : Window
         _overlay.PreviousEpisodeRequested += async () => await PlayPreviousEpisodeAsync();
         _overlay.SkipSegmentRequested += async () =>
         {
-            if (_activeSegment is not null)
-            {
-                var target = _activeSegment.EndSeconds;
-                _activeSegment = null;
-                _overlay?.HideSkipSegment();
-                await _mpv.SeekAbsoluteAsync(target);
-                _overlay?.ShowToast("Saltando segmento ⏭");
-            }
+            await SkipActiveSegmentAsync();
         };
         _overlay.CancelUpNextRequested += () =>
         {
@@ -682,6 +677,7 @@ public partial class MainWindow : Window
         _ = Task.Run(async () =>
         {
             var segments = await _api.GetMediaSegmentsAsync(item.Id);
+            if (segments.Count == 0) return;
             _ = Dispatcher.BeginInvoke(() =>
             {
                 if (_playingItem?.Id == item.Id)
@@ -829,14 +825,24 @@ public partial class MainWindow : Window
         if (matchingSegment is not null && matchingSegment.Id != _activeSegment?.Id)
         {
             _activeSegment = matchingSegment;
-            var label = matchingSegment.Type.ToLowerInvariant() switch
+            if (_vm.AutoSkipIntro &&
+                (string.Equals(matchingSegment.Type, "Intro", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(matchingSegment.Type, "Outro", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(matchingSegment.Type, "Recap", StringComparison.OrdinalIgnoreCase)))
             {
-                "intro" => "Saltar intro  ⏭",
-                "outro" => "Saltar créditos  ⏭",
-                "recap" => "Saltar resumen  ⏭",
-                _ => "Saltar  ⏭"
-            };
-            _overlay?.ShowSkipSegment(label);
+                _ = SkipActiveSegmentAsync();
+            }
+            else
+            {
+                var label = matchingSegment.Type.ToLowerInvariant() switch
+                {
+                    "intro" => "Saltar intro  ⏭",
+                    "outro" => "Saltar créditos  ⏭",
+                    "recap" => "Saltar resumen  ⏭",
+                    _ => "Saltar  ⏭"
+                };
+                _overlay?.ShowSkipSegment(label);
+            }
         }
         else if (matchingSegment is null && _activeSegment is not null)
         {
@@ -855,6 +861,34 @@ public partial class MainWindow : Window
         {
             StartUpNextCountdown(8);
         }
+    }
+
+    private async Task SkipActiveSegmentAsync()
+    {
+        if (_activeSegment is null) return;
+        var seg = _activeSegment;
+        var target = seg.EndSeconds;
+        _activeSegment = null;
+        _overlay?.HideSkipSegment();
+
+        var isOutro = string.Equals(seg.Type, "Outro", StringComparison.OrdinalIgnoreCase);
+        var upcoming = _vm.PlaybackQueue.Count > 0 ? _vm.PlaybackQueue[0] : _nextEpisode;
+        if (isOutro && upcoming is not null && _currentDuration > 0 && target >= _currentDuration - 5)
+        {
+            _overlay?.ShowToast("Saltando créditos → Siguiente ⏭");
+            await PlayNextEpisodeAsync();
+            return;
+        }
+
+        await _mpv.SeekAbsoluteAsync(target);
+        var toast = seg.Type.ToLowerInvariant() switch
+        {
+            "intro" => "Intro saltada ⏭",
+            "outro" => "Créditos saltados ⏭",
+            "recap" => "Resumen saltado ⏭",
+            _ => "Segmento saltado ⏭"
+        };
+        _overlay?.ShowToast(toast);
     }
 
     private void OnEofReached()
@@ -980,6 +1014,13 @@ public partial class MainWindow : Window
 
     private async Task StopPlaybackAndExitAsync()
     {
+        _proxyAnimGen++;
+        PlayerTransitionProxy.Visibility = Visibility.Collapsed;
+        PlayerContainer.Opacity = 1;
+        if (MpvSurface.NativeHandle != IntPtr.Zero)
+        {
+            ShowWindow(MpvSurface.NativeHandle, SwShowNa);
+        }
         _progressReportTimer.Stop();
         _upNextTimer.Stop();
         _smtc.UpdatePlaybackStatus(isPlaying: false, isActive: false);
@@ -1456,56 +1497,159 @@ public partial class MainWindow : Window
 
         TopNavBar.BeginAnimation(OpacityProperty, null);
         SidebarBorder.BeginAnimation(OpacityProperty, null);
-        TopNavBar.Opacity = 1;
-        SidebarBorder.Opacity = 1;
+        TopNavBar.Opacity = 0;
+        SidebarBorder.Opacity = 0;
         TopNavBar.Visibility = Visibility.Visible;
-        SidebarBorder.Visibility = Visibility.Visible;
+        SidebarBorder.Visibility = _vm.IsSidebarVisible ? Visibility.Visible : Visibility.Collapsed;
+        _suppressNextPageTransition = true;
         _vm.CurrentPage = _pageBeforePlayer;
 
         BottomPlayerBar.BeginAnimation(OpacityProperty, null);
         BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, null);
-        BottomPlayerBar.Opacity = 1;
-        BottomPlayerBarTransform.Y = 0;
-
-        if (SystemParameters.ClientAreaAnimation)
-        {
-            var chromeFade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
-            {
-                EasingFunction = SharedQuarticOut,
-                FillBehavior = FillBehavior.Stop
-            };
-            TopNavBar.BeginAnimation(OpacityProperty, chromeFade);
-            SidebarBorder.BeginAnimation(OpacityProperty, chromeFade);
-
-            BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
-            {
-                EasingFunction = SharedQuarticOut,
-                FillBehavior = FillBehavior.Stop
-            });
-            BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(64, 0, TimeSpan.FromMilliseconds(240))
-            {
-                EasingFunction = SharedQuarticOut,
-                FillBehavior = FillBehavior.Stop
-            });
-        }
+        BottomPlayerBar.Opacity = 0;
+        BottomPlayerBarTransform.Y = 64;
 
         var miniW = ActualWidth >= 1400 ? 432.0 : 384.0;
         var miniH = Math.Round(miniW * 9.0 / 16.0);
-        AnimatePlayerBounds(
-            startW, startH, miniW, miniH,
-            new Thickness(0), new Thickness(0, 0, 20, 88),
-            240,
-            () =>
+
+        // Defer animation start until after layout of the revealed shell completes, so t=0 never skips frames
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_vm.IsPlayerActive || !_isMiniPlayer) return;
+
+            TopNavBar.Opacity = 1;
+            SidebarBorder.Opacity = 1;
+            BottomPlayerBar.Opacity = 1;
+            BottomPlayerBarTransform.Y = 0;
+
+            if (SystemParameters.ClientAreaAnimation)
             {
-                UpdateDockSeekBarVisual();
-                SyncOverlayBounds();
-                if (_overlay is not null && _vm.IsPlayerActive && _isMiniPlayer)
+                var chromeFade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
                 {
-                    _overlay.Show();
+                    EasingFunction = SharedCubicOut,
+                    FillBehavior = FillBehavior.Stop
+                };
+                TopNavBar.BeginAnimation(OpacityProperty, chromeFade);
+                SidebarBorder.BeginAnimation(OpacityProperty, chromeFade);
+
+                BottomPlayerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+                {
+                    EasingFunction = SharedCubicOut,
+                    FillBehavior = FillBehavior.Stop
+                });
+                BottomPlayerBarTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(64, 0, TimeSpan.FromMilliseconds(240))
+                {
+                    EasingFunction = SharedQuarticOut,
+                    FillBehavior = FillBehavior.Stop
+                });
+            }
+
+            var hostW = PlayerContainer.Parent is FrameworkElement p1 && p1.ActualWidth > 0 ? p1.ActualWidth : ActualWidth;
+            var hostH = PlayerContainer.Parent is FrameworkElement p2 && p2.ActualHeight > 0 ? p2.ActualHeight : ActualHeight;
+            var fromRect = new Rect(0, 0, hostW, hostH);
+            var toRect = new Rect(Math.Max(0, hostW - miniW - 20), Math.Max(0, hostH - miniH - 88), miniW, miniH);
+
+            AnimatePlayerWithGpuProxy(
+                fromRect,
+                toRect,
+                210,
+                () =>
+                {
+                    PlayerContainer.HorizontalAlignment = HorizontalAlignment.Right;
+                    PlayerContainer.VerticalAlignment = VerticalAlignment.Bottom;
+                    PlayerContainer.Width = miniW;
+                    PlayerContainer.Height = miniH;
+                    PlayerContainer.Margin = new Thickness(0, 0, 20, 88);
+                },
+                () =>
+                {
+                    UpdateDockSeekBarVisual();
                     SyncOverlayBounds();
-                }
-            },
-            syncOverlayEachFrame: false);
+                    if (_overlay is not null && _vm.IsPlayerActive && _isMiniPlayer)
+                    {
+                        _overlay.Show();
+                        SyncOverlayBounds();
+                    }
+                });
+        }, DispatcherPriority.Render);
+    }
+
+    private void AnimatePlayerWithGpuProxy(
+        Rect fromRect,
+        Rect toRect,
+        int durationMs,
+        Action applyTargetLayoutOnce,
+        Action onComplete)
+    {
+        CancelActivePlayerAnimation();
+        var gen = ++_proxyAnimGen;
+
+        ProxyScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+        ProxyScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+        ProxyTranslate.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+        ProxyTranslate.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, null);
+        PlayerTransitionProxy.BeginAnimation(OpacityProperty, null);
+
+        var hostW = PlayerContainer.Parent is FrameworkElement p1 && p1.ActualWidth > 0 ? p1.ActualWidth : ActualWidth;
+        var hostH = PlayerContainer.Parent is FrameworkElement p2 && p2.ActualHeight > 0 ? p2.ActualHeight : ActualHeight;
+
+        if (!SystemParameters.ClientAreaAnimation || hostW <= 0 || hostH <= 0 || durationMs <= 0)
+        {
+            PlayerTransitionProxy.Visibility = Visibility.Collapsed;
+            applyTargetLayoutOnce();
+            onComplete();
+            return;
+        }
+
+        Controls.CachedImage.SetSourceUrl(
+            ProxyBackdropImg,
+            _playingItem?.BackdropUrl ?? _playingItem?.EpisodeThumbUrl ?? _playingItem?.PosterUrl);
+
+        var hwnd = MpvSurface.NativeHandle;
+        if (hwnd != IntPtr.Zero)
+        {
+            // Hide native mpv HWND while pure-WPF GPU proxy animates at 60/120/144Hz
+            ShowWindow(hwnd, SwHide);
+        }
+        PlayerContainer.Opacity = 0;
+
+        // Resize mpv ONCE to its final target size invisibly (eliminates 30x DXGI ResizeBuffers stutter)
+        applyTargetLayoutOnce();
+
+        var fromSx = Math.Clamp(fromRect.Width / hostW, 0.05, 1.0);
+        var fromSy = Math.Clamp(fromRect.Height / hostH, 0.05, 1.0);
+        var toSx = Math.Clamp(toRect.Width / hostW, 0.05, 1.0);
+        var toSy = Math.Clamp(toRect.Height / hostH, 0.05, 1.0);
+
+        ProxyScale.ScaleX = toSx;
+        ProxyScale.ScaleY = toSy;
+        ProxyTranslate.X = toRect.X;
+        ProxyTranslate.Y = toRect.Y;
+        PlayerTransitionProxy.Opacity = 1;
+        PlayerTransitionProxy.Visibility = Visibility.Visible;
+
+        var dur = TimeSpan.FromMilliseconds(durationMs);
+        var sxAnim = new DoubleAnimation(fromSx, toSx, dur) { EasingFunction = SharedQuarticOut, FillBehavior = FillBehavior.Stop };
+        var syAnim = new DoubleAnimation(fromSy, toSy, dur) { EasingFunction = SharedQuarticOut, FillBehavior = FillBehavior.Stop };
+        var xAnim = new DoubleAnimation(fromRect.X, toRect.X, dur) { EasingFunction = SharedQuarticOut, FillBehavior = FillBehavior.Stop };
+        var yAnim = new DoubleAnimation(fromRect.Y, toRect.Y, dur) { EasingFunction = SharedQuarticOut, FillBehavior = FillBehavior.Stop };
+
+        yAnim.Completed += (_, _) =>
+        {
+            if (gen != _proxyAnimGen) return;
+            PlayerContainer.Opacity = 1;
+            PlayerTransitionProxy.Visibility = Visibility.Collapsed;
+            if (hwnd != IntPtr.Zero && _vm.IsPlayerActive)
+            {
+                ShowWindow(hwnd, SwShowNa);
+            }
+            onComplete();
+        };
+
+        ProxyScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, sxAnim);
+        ProxyScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, syAnim);
+        ProxyTranslate.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, xAnim);
+        ProxyTranslate.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, yAnim);
     }
 
     private void CancelActivePlayerAnimation()
@@ -1551,44 +1695,93 @@ public partial class MainWindow : Window
         PlayerContainer.Height = lastH;
         PlayerContainer.Margin = new Thickness(Math.Round(fromM.Left), Math.Round(fromM.Top), lastR, lastB);
 
+        var hwnd = MpvSurface.NativeHandle;
+        var source = PresentationSource.FromVisual(this);
+        var hostW = PlayerContainer.Parent is FrameworkElement parent ? parent.ActualWidth : ActualWidth;
+        var hostH = PlayerContainer.Parent is FrameworkElement parent2 ? parent2.ActualHeight : ActualHeight;
+
         var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         var durationSec = durationMs / 1000.0;
+        double dpiX = 1.0, dpiY = 1.0;
+        if (source?.CompositionTarget is not null)
+        {
+            dpiX = source.CompositionTarget.TransformToDevice.M11;
+            dpiY = source.CompositionTarget.TransformToDevice.M22;
+        }
+
+        var canUseWin32Direct = !syncOverlayEachFrame && hwnd != IntPtr.Zero && hostW > 0 && hostH > 0;
+        if (canUseWin32Direct)
+        {
+            // Keep WPF container background transparent while native HWND animates directly, so the library shows through
+            PlayerContainer.Background = System.Windows.Media.Brushes.Transparent;
+        }
+
+        void ApplyFinalWpfLayout()
+        {
+            PlayerContainer.Background = System.Windows.Media.Brushes.Black;
+            PlayerContainer.Width = Math.Round(toW);
+            PlayerContainer.Height = Math.Round(toH);
+            PlayerContainer.Margin = new Thickness(
+                Math.Round(toM.Left),
+                Math.Round(toM.Top),
+                Math.Round(toM.Right),
+                Math.Round(toM.Bottom));
+        }
 
         void OnRender(object? s, EventArgs a)
         {
             var elapsed = (double)(System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) / System.Diagnostics.Stopwatch.Frequency;
             var t = Math.Clamp(elapsed / durationSec, 0, 1);
-            var e = 1.0 - Math.Pow(1.0 - t, 4); // QuarticEaseOut
+            // Smooth CubicEaseInOut avoids harsh snap at t=0 and lands gently
+            var e = t < 0.5 ? 4.0 * t * t * t : 1.0 - Math.Pow(-2.0 * t + 2.0, 3) / 2.0;
 
             var w = Math.Round(fromW + (toW - fromW) * e);
             var h = Math.Round(fromH + (toH - fromH) * e);
             var r = Math.Round(fromM.Right + (toM.Right - fromM.Right) * e);
             var b = Math.Round(fromM.Bottom + (toM.Bottom - fromM.Bottom) * e);
 
-            // Avoid redundant Win32 SetWindowPos / layout churn on mpv HwndHost when sub-pixel tail < 1px
             if (w != lastW || h != lastH || r != lastR || b != lastB || t >= 1)
             {
                 lastW = w;
                 lastH = h;
                 lastR = r;
                 lastB = b;
-                PlayerContainer.Width = w;
-                PlayerContainer.Height = h;
-                PlayerContainer.Margin = new Thickness(
-                    Math.Round(fromM.Left + (toM.Left - fromM.Left) * e),
-                    Math.Round(fromM.Top + (toM.Top - fromM.Top) * e),
-                    r,
-                    b);
 
-                if (syncOverlayEachFrame)
+                if (canUseWin32Direct)
                 {
-                    SyncOverlayBounds();
+                    // Move native mpv child HWND directly with zero WPF Measure/Arrange layout passes!
+                    var xDip = Math.Max(0, hostW - w - r);
+                    var yDip = Math.Max(0, hostH - h - b);
+                    SetWindowPos(
+                        hwnd,
+                        IntPtr.Zero,
+                        (int)Math.Round(xDip * dpiX),
+                        (int)Math.Round(yDip * dpiY),
+                        Math.Max(1, (int)Math.Round(w * dpiX)),
+                        Math.Max(1, (int)Math.Round(h * dpiY)),
+                        SwpNoZOrder | SwpNoActivate | SwpNoCopyBits);
+                }
+                else
+                {
+                    PlayerContainer.Width = w;
+                    PlayerContainer.Height = h;
+                    PlayerContainer.Margin = new Thickness(
+                        Math.Round(fromM.Left + (toM.Left - fromM.Left) * e),
+                        Math.Round(fromM.Top + (toM.Top - fromM.Top) * e),
+                        r,
+                        b);
+
+                    if (syncOverlayEachFrame)
+                    {
+                        SyncOverlayBounds();
+                    }
                 }
             }
 
             if (t >= 1)
             {
                 CancelActivePlayerAnimation();
+                ApplyFinalWpfLayout();
                 onComplete?.Invoke();
             }
         }
@@ -1596,6 +1789,18 @@ public partial class MainWindow : Window
         _activePlayerAnim = OnRender;
         System.Windows.Media.CompositionTarget.Rendering += OnRender;
     }
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoCopyBits = 0x0100;
+    private const int SwHide = 0;
+    private const int SwShowNa = 8;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     private EventHandler? _activeSidebarAnim;
 
@@ -1694,6 +1899,12 @@ public partial class MainWindow : Window
 
     private void AnimatePageTransition()
     {
+        if (_suppressNextPageTransition)
+        {
+            _suppressNextPageTransition = false;
+            return;
+        }
+
         if (ContentHost is null || !SystemParameters.ClientAreaAnimation)
         {
             return;
@@ -1739,8 +1950,18 @@ public partial class MainWindow : Window
         }
 
         _pageBeforePlayer = _vm.CurrentPage;
-        var targetW = ActualWidth;
-        var targetH = ActualHeight;
+        var hostW = PlayerContainer.Parent is FrameworkElement p1 && p1.ActualWidth > 0 ? p1.ActualWidth : ActualWidth;
+        var hostH = PlayerContainer.Parent is FrameworkElement p2 && p2.ActualHeight > 0 ? p2.ActualHeight : ActualHeight;
+
+        var curW = PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : 384;
+        var curH = PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : 216;
+        var curM = PlayerContainer.Margin;
+        var fromRect = new Rect(
+            Math.Max(0, hostW - curW - curM.Right),
+            Math.Max(0, hostH - curH - curM.Bottom),
+            curW,
+            curH);
+        var toRect = new Rect(0, 0, hostW, hostH);
 
         // Hide overlay while expanding so video expands cleanly with zero trailing HWND lag
         _overlay?.Hide();
@@ -1759,15 +1980,13 @@ public partial class MainWindow : Window
             });
         }
 
-        AnimatePlayerBounds(
-            PlayerContainer.ActualWidth > 0 ? PlayerContainer.ActualWidth : 384,
-            PlayerContainer.ActualHeight > 0 ? PlayerContainer.ActualHeight : 216,
-            targetW, targetH,
-            PlayerContainer.Margin, new Thickness(0),
-            240,
+        AnimatePlayerWithGpuProxy(
+            fromRect,
+            toRect,
+            210,
+            ApplyFullPlayerLayout,
             () =>
             {
-                ApplyFullPlayerLayout();
                 TopNavBar.Visibility = Visibility.Collapsed;
                 SidebarBorder.Visibility = Visibility.Collapsed;
                 _overlay?.SetMiniMode(false);
@@ -1776,8 +1995,7 @@ public partial class MainWindow : Window
                     _overlay.Show();
                     Dispatcher.BeginInvoke(SyncOverlayBounds, DispatcherPriority.Loaded);
                 }
-            },
-            syncOverlayEachFrame: false);
+            });
     }
 
     private void ApplyFullPlayerLayout()

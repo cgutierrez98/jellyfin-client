@@ -501,11 +501,11 @@ public sealed class MpvController : IAsyncDisposable
         var tokens = title.ToLowerInvariant()
             .Split([' ', '-', '_', '.', ':', '/', '(', ')', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
 
-        if (tokens.Any(t => t is "op" or "opening" or "intro"))
+        if (tokens.Any(t => t is "op" or "opening" or "intro" or "apertura" or "cabecera" or "introduccion" or "introducción"))
             return "Intro";
-        if (tokens.Any(t => t is "ed" or "ending" or "outro" or "credits" or "créditos" or "creditos"))
+        if (tokens.Any(t => t is "ed" or "ending" or "outro" or "credits" or "créditos" or "creditos" or "cierre" or "epilogue"))
             return "Outro";
-        if (tokens.Any(t => t is "recap" or "resumen"))
+        if (tokens.Any(t => t is "recap" or "resumen" or "preview" or "avance"))
             return "Recap";
 
         return null;

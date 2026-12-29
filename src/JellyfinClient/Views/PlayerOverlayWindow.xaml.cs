@@ -821,6 +821,13 @@ public partial class PlayerOverlayWindow : Window
                 ScreenshotRequested?.Invoke();
                 e.Handled = true;
                 break;
+            case Key.Enter:
+                if (SkipSegmentBtn.Visibility == Visibility.Visible)
+                {
+                    SkipSegmentRequested?.Invoke();
+                    e.Handled = true;
+                }
+                break;
             case Key.MediaPlayPause:
                 PlayPauseRequested?.Invoke();
                 e.Handled = true;

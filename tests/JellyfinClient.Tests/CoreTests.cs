@@ -400,6 +400,30 @@ public class CoreTests
     }
 
     [Fact]
+    public void ParseIntroSkipperJson_SupportsModernAndLegacyFormats()
+    {
+        const string modern = """
+        {
+          "Introduction": { "IntroStart": 12.5, "IntroEnd": 102.5 },
+          "Credits": { "IntroStart": 1320.0, "IntroEnd": 1410.0 }
+        }
+        """;
+        var segs = JellyfinApiClient.ParseIntroSkipperJson("ep-1", modern);
+        Assert.Equal(2, segs.Count);
+        Assert.Equal("Intro", segs[0].Type);
+        Assert.Equal(12.5, segs[0].StartSeconds, 1);
+        Assert.Equal(102.5, segs[0].EndSeconds, 1);
+        Assert.Equal("Outro", segs[1].Type);
+        Assert.Equal(1320.0, segs[1].StartSeconds, 1);
+
+        const string legacy = """{"IntroStart": 5.0, "IntroEnd": 90.0}""";
+        var legacySegs = JellyfinApiClient.ParseIntroSkipperJson("ep-2", legacy);
+        Assert.Single(legacySegs);
+        Assert.Equal("Intro", legacySegs[0].Type);
+        Assert.Equal(90.0, legacySegs[0].EndSeconds, 1);
+    }
+
+    [Fact]
     public void XamlSmokeTest_InstantiatesPlayerOverlayAndMainWindow()
     {
         Exception? failure = null;

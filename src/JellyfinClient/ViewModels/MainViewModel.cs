@@ -36,6 +36,7 @@ public sealed partial class MainViewModel : ObservableObject
             ? "http://localhost:8096"
             : Session.ServerUrl;
         AutoPlayNext = Session.AutoPlayNext;
+        AutoSkipIntro = Session.AutoSkipIntro;
         SelectedQualityMbps = Session.MaxStreamingBitrateMbps;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
@@ -236,6 +237,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _mpvStatusText = string.Empty;
     [ObservableProperty] private bool _isMpvFound;
     [ObservableProperty] private bool _autoPlayNext = true;
+    [ObservableProperty] private bool _autoSkipIntro;
 
     partial void OnSelectedQualityMbpsChanged(int value)
     {
@@ -1529,6 +1531,7 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshMpvStatus();
         CacheSummaryText = ImageCacheService.GetCacheSummary();
         AutoPlayNext = Session.AutoPlayNext;
+        AutoSkipIntro = Session.AutoSkipIntro;
         SelectedQualityMbps = Session.MaxStreamingBitrateMbps;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
@@ -1574,6 +1577,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Session.MaxStreamingBitrateMbps = SelectedQualityMbps;
         Session.AutoPlayNext = AutoPlayNext;
+        Session.AutoSkipIntro = AutoSkipIntro;
         Session.PreferredAudioLang = string.IsNullOrWhiteSpace(PreferredAudioLangInput)
             ? null
             : PreferredAudioLangInput.Trim().ToLowerInvariant();
