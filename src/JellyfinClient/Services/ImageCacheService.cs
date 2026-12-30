@@ -28,7 +28,7 @@ public static class ImageCacheService
 
     public static string CacheDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "JellyfinClient",
+        "CStream",
         "cache",
         "images");
 

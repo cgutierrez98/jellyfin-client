@@ -101,12 +101,12 @@ jobs:
       - name: Build MSI Installer
         working-directory: installer
         run: |
-          wix build JellyfinClient.wxs -arch x64 -ext WixToolset.UI.wixext/6.0.2 -ext WixToolset.Util.wixext/6.0.2 -culture es-ES -d Version=${{ steps.ver.outputs.msi_version }} -o JellyfinClient-Setup-${{ steps.ver.outputs.semver }}.msi
+          wix build JellyfinClient.wxs -arch x64 -ext WixToolset.UI.wixext/6.0.2 -ext WixToolset.Util.wixext/6.0.2 -culture es-ES -d Version=${{ steps.ver.outputs.msi_version }} -o CStream-Setup-${{ steps.ver.outputs.semver }}.msi
 
       - name: Create GitHub Release & Upload MSI
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: Jellyfin Client ${{ steps.ver.outputs.tag }}
+          name: CStream ${{ steps.ver.outputs.tag }}
           generate_release_notes: true
-          files: installer/JellyfinClient-Setup-${{ steps.ver.outputs.semver }}.msi
+          files: installer/CStream-Setup-${{ steps.ver.outputs.semver }}.msi

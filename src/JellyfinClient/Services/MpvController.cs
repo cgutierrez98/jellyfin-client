@@ -269,7 +269,7 @@ public sealed class MpvController : IAsyncDisposable
     {
         var dir = outputDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
-            "JellyfinClient");
+            "CStream");
         Directory.CreateDirectory(dir);
         var filePath = Path.Combine(dir, $"captura_{DateTime.Now:yyyyMMdd_HHmmss}.png");
         await SendCommandAsync("screenshot-to-file", filePath, "video");

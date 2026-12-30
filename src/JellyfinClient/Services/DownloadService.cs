@@ -42,7 +42,7 @@ public sealed class DownloadService
     {
         _downloadsDir = downloadsDir ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "JellyfinClient",
+            "CStream",
             "downloads");
         _manifestPath = Path.Combine(_downloadsDir, "downloads.json");
     }

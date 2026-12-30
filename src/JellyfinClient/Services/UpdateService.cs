@@ -28,7 +28,7 @@ public sealed class UpdateService : IDisposable
     {
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
         _http.Timeout = TimeSpan.FromSeconds(15);
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("JellyfinClient", GetCurrentVersionString()));
+        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CStream", GetCurrentVersionString()));
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
     }
 
@@ -138,7 +138,7 @@ public sealed class UpdateService : IDisposable
         }
 
         var fileName = string.IsNullOrWhiteSpace(update.MsiFileName)
-            ? $"JellyfinClient-Setup-{update.Version.Major}.{update.Version.Minor}.{update.Version.Build}.msi"
+            ? $"CStream-Setup-{update.Version.Major}.{update.Version.Minor}.{update.Version.Build}.msi"
             : update.MsiFileName;
 
         var destPath = Path.Combine(Path.GetTempPath(), fileName);
@@ -198,9 +198,12 @@ public sealed class UpdateService : IDisposable
         try
         {
             var tempDir = Path.GetTempPath();
-            foreach (var file in Directory.EnumerateFiles(tempDir, "JellyfinClient-Setup-*.msi*"))
+            foreach (var pattern in new[] { "CStream-Setup-*.msi*", "JellyfinClient-Setup-*.msi*" })
             {
-                try { File.Delete(file); } catch { /* Ignore locked or in-use files. */ }
+                foreach (var file in Directory.EnumerateFiles(tempDir, pattern))
+                {
+                    try { File.Delete(file); } catch { /* Ignore locked or in-use files. */ }
+                }
             }
         }
         catch

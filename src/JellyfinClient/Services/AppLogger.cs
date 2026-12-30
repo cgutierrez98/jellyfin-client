@@ -10,7 +10,7 @@ public static class AppLogger
 
     public static string LogDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "JellyfinClient",
+        "CStream",
         "logs");
 
     public static string LogFilePath => Path.Combine(LogDirectory, "app.log");

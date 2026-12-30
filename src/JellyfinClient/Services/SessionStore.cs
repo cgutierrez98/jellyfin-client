@@ -24,7 +24,7 @@ public sealed class SessionStore
     {
         _filePath = filePath ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "JellyfinClient",
+            "CStream",
             "session.json");
         _useDpapi = useDpapi;
     }

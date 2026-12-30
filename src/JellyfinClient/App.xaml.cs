@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -20,7 +21,43 @@ public partial class App : Application
             return;
         }
 
+        MigrateLegacyDataFolder();
         base.OnStartup(e);
+    }
+
+    private static void MigrateLegacyDataFolder()
+    {
+        try
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var legacyDir = Path.Combine(localAppData, "JellyfinClient");
+            var newDir = Path.Combine(localAppData, "CStream");
+
+            if (!Directory.Exists(legacyDir) || Directory.Exists(newDir))
+            {
+                return;
+            }
+
+            Directory.Move(legacyDir, newDir);
+
+            // Rewrite saved absolute paths in downloads.json if present.
+            var downloadsIndex = Path.Combine(newDir, "downloads.json");
+            if (File.Exists(downloadsIndex))
+            {
+                var content = File.ReadAllText(downloadsIndex);
+                var updated = content
+                    .Replace(legacyDir, newDir, StringComparison.OrdinalIgnoreCase)
+                    .Replace(legacyDir.Replace("\\", "\\\\"), newDir.Replace("\\", "\\\\"), StringComparison.OrdinalIgnoreCase);
+                if (!string.Equals(content, updated, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(downloadsIndex, updated);
+                }
+            }
+        }
+        catch
+        {
+            // Best-effort migration; never block app startup.
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
