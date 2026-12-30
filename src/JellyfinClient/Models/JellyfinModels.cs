@@ -5,6 +5,7 @@ namespace JellyfinClient.Models;
 public sealed class SessionData
 {
     public string ServerUrl { get; set; } = string.Empty;
+    public string? ServerId { get; set; }
     public string FallbackServerUrl { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
     public string UserName { get; set; } = string.Empty;
@@ -417,6 +418,7 @@ public sealed class SavedAccount
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string ServerUrl { get; set; } = string.Empty;
+    public string? ServerId { get; set; }
     public string FallbackServerUrl { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
     public string UserName { get; set; } = string.Empty;

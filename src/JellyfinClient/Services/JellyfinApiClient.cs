@@ -60,11 +60,33 @@ public sealed class JellyfinApiClient : IDisposable
         if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            trimmed = "http://" + trimmed;
+            var hostPart = trimmed.Split('/')[0].Split(':')[0];
+            var useHttp = string.Equals(hostPart, "localhost", StringComparison.OrdinalIgnoreCase) ||
+                          hostPart.Equals("127.0.0.1", StringComparison.Ordinal) ||
+                          hostPart.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+                          IsPrivateLanHost(hostPart);
+            trimmed = (useHttp ? "http://" : "https://") + trimmed;
         }
 
         return trimmed;
     }
+
+    private static bool IsPrivateLanHost(string host)
+    {
+        if (!IPAddress.TryParse(host, out var ip)) return false;
+        if (IPAddress.IsLoopback(ip)) return true;
+        var bytes = ip.GetAddressBytes();
+        if (bytes.Length != 4) return false;
+        return bytes[0] == 10 ||
+               (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+               (bytes[0] == 192 && bytes[1] == 168);
+    }
+
+    private static string SanitizeHeaderValue(string? value) =>
+        (value ?? string.Empty)
+            .Replace("\r", string.Empty)
+            .Replace("\n", string.Empty)
+            .Replace("\"", string.Empty);
 
     public void ConfigureSession(SessionData session)
     {
@@ -79,12 +101,14 @@ public sealed class JellyfinApiClient : IDisposable
 
     public string BuildAuthorizationHeader()
     {
+        var device = SanitizeHeaderValue(Environment.MachineName);
+        var deviceId = SanitizeHeaderValue(_deviceId);
         var baseHeader =
-            $"MediaBrowser Client=\"{ClientName}\", Device=\"{Environment.MachineName}\", DeviceId=\"{_deviceId}\", Version=\"{ClientVersion}\"";
+            $"MediaBrowser Client=\"{ClientName}\", Device=\"{device}\", DeviceId=\"{deviceId}\", Version=\"{ClientVersion}\"";
 
         if (!string.IsNullOrWhiteSpace(_accessToken))
         {
-            return $"{baseHeader}, Token=\"{_accessToken}\"";
+            return $"{baseHeader}, Token=\"{SanitizeHeaderValue(_accessToken)}\"";
         }
 
         return baseHeader;
@@ -887,12 +911,17 @@ public sealed class JellyfinApiClient : IDisposable
         var currentMs = currentTask.Result;
         var fallbackMs = fallbackTask.Result;
 
-        if (currentMs is null && IsLanUrl(session.ServerUrl))
+        if (currentMs is null && IsLanUrl(session.ServerUrl) && !string.IsNullOrWhiteSpace(session.ServerId))
         {
             var discovered = await ServerDiscoveryService.DiscoverLocalServersAsync(2000, ct).ConfigureAwait(false);
             foreach (var srv in discovered)
             {
                 if (string.Equals(srv.Address, session.ServerUrl, StringComparison.OrdinalIgnoreCase)) continue;
+                // Only trust a UDP-discovered server if its ServerId matches the authenticated server.
+                if (!string.Equals(srv.Id, session.ServerId, StringComparison.OrdinalIgnoreCase)) continue;
+                var verifiedId = await GetPublicServerIdAsync(srv.Address, ct).ConfigureAwait(false);
+                if (!string.Equals(verifiedId, session.ServerId, StringComparison.OrdinalIgnoreCase)) continue;
+
                 var ping = await PingServerAsync(srv.Address, ct).ConfigureAwait(false);
                 if (ping is not null)
                 {
@@ -905,6 +934,16 @@ public sealed class JellyfinApiClient : IDisposable
 
         if (fallbackMs is not null && (currentMs is null || fallbackMs + 15 < currentMs))
         {
+            if (!string.IsNullOrWhiteSpace(session.ServerId))
+            {
+                var fallbackId = await GetPublicServerIdAsync(fallback, ct).ConfigureAwait(false);
+                if (!string.Equals(fallbackId, session.ServerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppLogger.Warn("Fallback server ServerId mismatch; skipping automatic switch.");
+                    return null;
+                }
+            }
+
             var old = session.ServerUrl;
             session.ServerUrl = fallback;
             session.FallbackServerUrl = old;
@@ -913,6 +952,26 @@ public sealed class JellyfinApiClient : IDisposable
         }
 
         return null;
+    }
+
+    private async Task<string?> GetPublicServerIdAsync(string rawUrl, CancellationToken ct = default)
+    {
+        try
+        {
+            var baseUrl = NormalizeServerUrl(rawUrl);
+            if (string.IsNullOrWhiteSpace(baseUrl)) return null;
+            using var infoCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            infoCts.CancelAfter(TimeSpan.FromMilliseconds(2000));
+            using var resp = await _http.GetAsync($"{baseUrl}/System/Info/Public", infoCts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            await using var stream = await resp.Content.ReadAsStreamAsync(infoCts.Token).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: infoCts.Token).ConfigureAwait(false);
+            return doc.RootElement.TryGetProperty("Id", out var idProp) ? idProp.GetString() : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public async Task<List<RemoteSessionInfo>> GetActiveRemoteSessionsAsync(CancellationToken ct = default)

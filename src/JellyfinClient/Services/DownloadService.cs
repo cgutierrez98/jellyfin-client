@@ -73,13 +73,27 @@ public sealed class DownloadService
         CancellationToken ct = default)
     {
         Directory.CreateDirectory(_downloadsDir);
-        var ext = string.IsNullOrWhiteSpace(containerExtension) ? "mkv" : containerExtension.Trim().TrimStart('.');
+        var rawExt = string.IsNullOrWhiteSpace(containerExtension) ? "mkv" : containerExtension.Trim().TrimStart('.');
+        var ext = new string(rawExt.Where(char.IsAsciiLetterOrDigit).Take(8).ToArray());
+        if (string.IsNullOrEmpty(ext)) ext = "mkv";
+
         var safeName = SanitizeFileName($"{item.DisplayTitle}_{item.Id}");
-        var targetPath = Path.Combine(_downloadsDir, $"{safeName}.{ext}");
+        var rootDir = Path.GetFullPath(_downloadsDir);
+        var targetPath = Path.GetFullPath(Path.Combine(rootDir, $"{safeName}.{ext}"));
+        if (!targetPath.StartsWith(rootDir, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Ruta de descarga no válida.");
+        }
         var tempPath = targetPath + ".part";
 
+        var isHttpsSource = url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
         using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
+        if (isHttpsSource && response.RequestMessage?.RequestUri is { } finalUri &&
+            !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Se bloqueó una redirección insegura HTTP durante la descarga.");
+        }
 
         var totalBytes = response.Content.Headers.ContentLength ?? -1;
         long received = 0;

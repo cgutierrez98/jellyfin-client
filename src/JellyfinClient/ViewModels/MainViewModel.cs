@@ -464,6 +464,7 @@ public sealed partial class MainViewModel : ObservableObject
                 Session.DeviceId);
 
             Session.ServerUrl = _api.ServerUrl;
+            Session.ServerId = auth.ServerId;
             Session.UserId = auth.User?.Id ?? string.Empty;
             Session.UserName = auth.User?.Name ?? UsernameInput;
             Session.AccessToken = auth.AccessToken;

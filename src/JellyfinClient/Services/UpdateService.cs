@@ -4,7 +4,9 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace JellyfinClient.Services;
 
@@ -15,6 +17,7 @@ public sealed class UpdateInfo
     public string? ReleaseNotes { get; set; }
     public string? MsiDownloadUrl { get; set; }
     public string? MsiFileName { get; set; }
+    public string? Sha256DownloadUrl { get; set; }
     public string? HtmlUrl { get; set; }
 }
 
@@ -61,7 +64,24 @@ public sealed class UpdateService : IDisposable
         }
         value = value.Trim('/').Replace(".git", string.Empty, StringComparison.OrdinalIgnoreCase);
         var parts = value.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 2 ? $"{parts[0]}/{parts[1]}" : string.Empty;
+        if (parts.Length < 2) return string.Empty;
+        var repoSlug = $"{parts[0]}/{parts[1]}";
+        return Regex.IsMatch(repoSlug, @"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$") ? repoSlug : string.Empty;
+    }
+
+    private static bool IsTrustedGitHubDownloadUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var host = uri.Host;
+        return string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
     }
 
     public static Version? ParseVersion(string? tagName)
@@ -114,7 +134,14 @@ public sealed class UpdateService : IDisposable
         var msiAsset = release.Assets.FirstOrDefault(a =>
             !string.IsNullOrWhiteSpace(a.Name) &&
             a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
+            IsTrustedGitHubDownloadUrl(a.BrowserDownloadUrl));
+
+        var shaAsset = msiAsset is null
+            ? null
+            : release.Assets.FirstOrDefault(a =>
+                !string.IsNullOrWhiteSpace(a.Name) &&
+                string.Equals(a.Name, msiAsset.Name + ".sha256", StringComparison.OrdinalIgnoreCase) &&
+                IsTrustedGitHubDownloadUrl(a.BrowserDownloadUrl));
 
         return new UpdateInfo
         {
@@ -123,6 +150,7 @@ public sealed class UpdateService : IDisposable
             ReleaseNotes = release.Body,
             MsiDownloadUrl = msiAsset?.BrowserDownloadUrl,
             MsiFileName = msiAsset?.Name,
+            Sha256DownloadUrl = shaAsset?.BrowserDownloadUrl,
             HtmlUrl = release.HtmlUrl
         };
     }
@@ -137,14 +165,33 @@ public sealed class UpdateService : IDisposable
             throw new InvalidOperationException("La nueva release no incluye un archivo .msi.");
         }
 
-        var fileName = string.IsNullOrWhiteSpace(update.MsiFileName)
-            ? $"CStream-Setup-{update.Version.Major}.{update.Version.Minor}.{update.Version.Build}.msi"
-            : update.MsiFileName;
+        if (!IsTrustedGitHubDownloadUrl(update.MsiDownloadUrl))
+        {
+            throw new InvalidOperationException("La URL de descarga del instalador no es un origen HTTPS válido de GitHub.");
+        }
 
-        var destPath = Path.Combine(Path.GetTempPath(), fileName);
+        var rawName = string.IsNullOrWhiteSpace(update.MsiFileName)
+            ? $"CStream-Setup-{update.Version.Major}.{update.Version.Minor}.{update.Version.Build}.msi"
+            : Path.GetFileName(update.MsiFileName);
+        if (string.IsNullOrWhiteSpace(rawName) || !rawName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Nombre de instalador .msi no válido.");
+        }
+
+        var tempDir = Path.GetFullPath(Path.GetTempPath());
+        var destPath = Path.GetFullPath(Path.Combine(tempDir, rawName));
+        if (!destPath.StartsWith(tempDir, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Ruta de destino de instalador no válida.");
+        }
         var tempPath = destPath + ".part";
         using var response = await _http.GetAsync(update.MsiDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
+        if (response.RequestMessage?.RequestUri is { } finalUri &&
+            !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Se bloqueó una redirección insegura HTTP durante la descarga del instalador.");
+        }
 
         var totalBytes = response.Content.Headers.ContentLength ?? -1;
         long received = 0;
@@ -162,6 +209,22 @@ public sealed class UpdateService : IDisposable
                     received += read;
                     var pct = totalBytes > 0 ? Math.Clamp((double)received / totalBytes * 100.0, 0, 100) : 0;
                     progress?.Report((pct, received, totalBytes));
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(update.Sha256DownloadUrl) && IsTrustedGitHubDownloadUrl(update.Sha256DownloadUrl))
+            {
+                var expectedRaw = (await _http.GetStringAsync(update.Sha256DownloadUrl, ct)).Trim();
+                var expectedHex = expectedRaw.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(expectedHex))
+                {
+                    await using var verifyStream = File.OpenRead(tempPath);
+                    var actualHash = await SHA256.HashDataAsync(verifyStream, ct);
+                    var actualHex = Convert.ToHexString(actualHash);
+                    if (!string.Equals(actualHex, expectedHex, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException("La verificación de integridad SHA-256 del instalador falló.");
+                    }
                 }
             }
 
