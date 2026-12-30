@@ -61,13 +61,17 @@ public sealed class GamepadService : IDisposable
     [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     private static extern uint XInputGetState14(uint dwUserIndex, ref XInputState pState);
 
+    [DllImport("xinput1_3.dll", EntryPoint = "XInputGetState")]
+    private static extern uint XInputGetState13(uint dwUserIndex, ref XInputState pState);
+
     [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")]
     private static extern uint XInputGetState910(uint dwUserIndex, ref XInputState pState);
 
     private readonly DispatcherTimer _timer;
     private readonly Dictionary<GamepadAction, long> _lastRepeatTick = new();
     private HashSet<GamepadAction> _prevPressed = new();
-    private bool _useFallback;
+    private int _dllTier; // 0 = xinput1_4, 1 = xinput1_3, 2 = xinput9_1_0
+    private int _activeSlot = -1;
     private bool _unavailable;
     private bool _disposed;
 
@@ -97,35 +101,59 @@ public sealed class GamepadService : IDisposable
         if (_unavailable || _disposed) return;
 
         var state = new XInputState();
-        uint result;
+        var foundSlot = -1;
         try
         {
-            result = _useFallback
-                ? XInputGetState910(0, ref state)
-                : XInputGetState14(0, ref state);
+            for (uint slot = 0; slot < 4; slot++)
+            {
+                var result = _dllTier switch
+                {
+                    0 => XInputGetState14(slot, ref state),
+                    1 => XInputGetState13(slot, ref state),
+                    _ => XInputGetState910(slot, ref state)
+                };
+                if (result == 0)
+                {
+                    foundSlot = (int)slot;
+                    break;
+                }
+            }
         }
         catch (DllNotFoundException)
         {
-            if (!_useFallback)
+            if (_dllTier < 2)
             {
-                _useFallback = true;
+                _dllTier++;
+                AppLogger.Info($"GamepadService: switching XInput tier to {_dllTier}");
                 return;
             }
+            AppLogger.Error("GamepadService: no XInput DLL available");
             _unavailable = true;
             _timer.Stop();
             return;
         }
-        catch
+        catch (Exception ex)
         {
-            _unavailable = true;
-            _timer.Stop();
+            AppLogger.Error("GamepadService: XInputGetState error", ex);
+            _prevPressed.Clear();
             return;
         }
 
-        if (result != 0)
+        if (foundSlot < 0)
         {
+            if (_activeSlot >= 0)
+            {
+                AppLogger.Info($"GamepadService: controller disconnected from slot {_activeSlot}");
+                _activeSlot = -1;
+            }
             _prevPressed.Clear();
             return;
+        }
+
+        if (_activeSlot != foundSlot)
+        {
+            _activeSlot = foundSlot;
+            AppLogger.Info($"GamepadService: controller connected on slot {foundSlot}");
         }
 
         var g = state.Gamepad;

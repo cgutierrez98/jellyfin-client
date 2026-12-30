@@ -832,12 +832,16 @@ public sealed class JellyfinApiClient : IDisposable
             {
                 "PlayPause", "Pause", "Unpause", "Stop", "Seek",
                 "Rewind", "FastForward", "NextTrack", "PreviousTrack",
-                "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute"
+                "VolumeUp", "VolumeDown", "SetVolume", "ToggleMute", "Mute", "Unmute"
             },
             SupportsMediaControl = true,
             SupportsPersistentIdentifier = true
         };
-        using var _ = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Capabilities/Full", payload, JsonOptions, ct);
+        using var response = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Capabilities/Full", payload, JsonOptions, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            AppLogger.Warn($"ReportCapabilitiesAsync HTTP {(int)response.StatusCode}");
+        }
     }
 
     public static bool IsLanUrl(string url) =>

@@ -21,7 +21,7 @@ public sealed class RemoteSessionService : IDisposable
 
     public event Action<RemotePlayCommand>? PlayRequested;
     public event Action<string, double?>? PlaystateCommandReceived;
-    public event Action<string>? GeneralCommandReceived;
+    public event Action<string, string?>? GeneralCommandReceived;
 
     public RemoteSessionService(JellyfinApiClient api)
     {
@@ -92,10 +92,12 @@ public sealed class RemoteSessionService : IDisposable
                 var uri = BuildSocketUri();
                 await ws.ConnectAsync(uri, ct).ConfigureAwait(false);
                 attempt = 0;
+                AppLogger.Info($"RemoteSessionService: WebSocket conectado a {uri.Host}:{uri.Port}");
 
                 try
                 {
                     await _api.ReportCapabilitiesAsync(ct).ConfigureAwait(false);
+                    AppLogger.Info("RemoteSessionService: capacidades reportadas al servidor");
                 }
                 catch (Exception ex)
                 {
@@ -171,9 +173,9 @@ public sealed class RemoteSessionService : IDisposable
                 return;
             }
 
-            switch (msgType)
+            switch (msgType.ToLowerInvariant())
             {
-                case "Play":
+                case "play":
                     if (data.TryGetProperty("ItemIds", out var itemIds) &&
                         itemIds.ValueKind == JsonValueKind.Array &&
                         itemIds.GetArrayLength() > 0)
@@ -182,12 +184,13 @@ public sealed class RemoteSessionService : IDisposable
                         var startTicks = data.TryGetProperty("StartPositionTicks", out var ticksProp) && ticksProp.TryGetInt64(out var t) ? t : 0L;
                         if (!string.IsNullOrWhiteSpace(itemId))
                         {
+                            AppLogger.Info($"RemoteSessionService: Play recibido ({itemId})");
                             PlayRequested?.Invoke(new RemotePlayCommand(itemId, startTicks / 10_000_000.0));
                         }
                     }
                     break;
 
-                case "Playstate":
+                case "playstate":
                     if (data.TryGetProperty("Command", out var cmdProp))
                     {
                         var cmd = cmdProp.GetString() ?? string.Empty;
@@ -198,18 +201,28 @@ public sealed class RemoteSessionService : IDisposable
                         }
                         if (!string.IsNullOrWhiteSpace(cmd))
                         {
+                            AppLogger.Info($"RemoteSessionService: Playstate recibido ({cmd})");
                             PlaystateCommandReceived?.Invoke(cmd, seekSec);
                         }
                     }
                     break;
 
-                case "GeneralCommand":
+                case "generalcommand":
                     if (data.TryGetProperty("Name", out var nameProp))
                     {
                         var name = nameProp.GetString() ?? string.Empty;
+                        string? argValue = null;
+                        if (data.TryGetProperty("Arguments", out var argsProp) && argsProp.ValueKind == JsonValueKind.Object)
+                        {
+                            if (argsProp.TryGetProperty("Volume", out var volProp))
+                            {
+                                argValue = volProp.ValueKind == JsonValueKind.String ? volProp.GetString() : volProp.ToString();
+                            }
+                        }
                         if (!string.IsNullOrWhiteSpace(name))
                         {
-                            GeneralCommandReceived?.Invoke(name);
+                            AppLogger.Info($"RemoteSessionService: GeneralCommand recibido ({name})");
+                            GeneralCommandReceived?.Invoke(name, argValue);
                         }
                     }
                     break;

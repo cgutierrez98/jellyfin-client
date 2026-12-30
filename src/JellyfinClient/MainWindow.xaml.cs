@@ -351,7 +351,7 @@ public partial class MainWindow : Window
                 AppLogger.Error("Remote Playstate command failed", ex);
             }
         });
-        _remoteSession.GeneralCommandReceived += cmd => Dispatcher.BeginInvoke(async () =>
+        _remoteSession.GeneralCommandReceived += (cmd, arg) => Dispatcher.BeginInvoke(async () =>
         {
             try
             {
@@ -367,9 +367,20 @@ public partial class MainWindow : Window
                         await _mpv.SetVolumeAsync(_volume);
                         ShowGlobalToast($"Volumen: {_volume:0}%");
                         break;
+                    case "SetVolume":
+                        if (double.TryParse(arg, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var targetVol))
+                        {
+                            _volume = Math.Clamp(targetVol, 0, 150);
+                            await _mpv.SetVolumeAsync(_volume);
+                            ShowGlobalToast($"Volumen: {_volume:0}%");
+                        }
+                        break;
                     case "ToggleMute":
                     case "Mute":
                         await _mpv.ToggleMuteAsync();
+                        break;
+                    case "Unmute":
+                        if (_isMuted) await _mpv.ToggleMuteAsync();
                         break;
                 }
             }
@@ -378,7 +389,6 @@ public partial class MainWindow : Window
                 AppLogger.Error("Remote GeneralCommand failed", ex);
             }
         });
-        _remoteSession.StartOrRestart();
         FallbackServerUrlBox.Text = _vm.Session.FallbackServerUrl ?? string.Empty;
         NormalizeAudioCheck.IsChecked = _vm.Session.NormalizeAudio;
         _ = Task.Run(async () =>
@@ -421,12 +431,20 @@ public partial class MainWindow : Window
 
         _volume = Math.Clamp(s.Volume, 0, 100);
         await _vm.InitializeAsync();
+        if (_vm.IsAuthenticated)
+        {
+            _remoteSession.StartOrRestart();
+        }
     }
 
     private async void LoginButton_Click(object sender, RoutedEventArgs e)
     {
         await _vm.LoginAsync(LoginPasswordBox.Password);
         LoginPasswordBox.Password = string.Empty;
+        if (_vm.IsAuthenticated)
+        {
+            _remoteSession?.StartOrRestart();
+        }
     }
 
     private async void LoginPasswordBox_KeyDown(object sender, KeyEventArgs e)
@@ -435,6 +453,10 @@ public partial class MainWindow : Window
         {
             await _vm.LoginAsync(LoginPasswordBox.Password);
             LoginPasswordBox.Password = string.Empty;
+            if (_vm.IsAuthenticated)
+            {
+                _remoteSession?.StartOrRestart();
+            }
         }
     }
 
@@ -2924,9 +2946,20 @@ public partial class MainWindow : Window
                     MoveFocusDirection(FocusNavigationDirection.Right);
                     break;
                 case GamepadAction.A:
-                    if (Keyboard.FocusedElement is Button btn)
+                    if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase btn)
                     {
-                        btn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        if (btn.Command is not null && btn.Command.CanExecute(btn.CommandParameter))
+                        {
+                            btn.Command.Execute(btn.CommandParameter);
+                        }
+                        else
+                        {
+                            btn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        }
+                    }
+                    else if (Keyboard.FocusedElement is UIElement el)
+                    {
+                        el.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                     }
                     break;
                 case GamepadAction.B:
