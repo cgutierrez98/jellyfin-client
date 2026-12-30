@@ -5,6 +5,7 @@ namespace JellyfinClient.Models;
 public sealed class SessionData
 {
     public string ServerUrl { get; set; } = string.Empty;
+    public string FallbackServerUrl { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
     public string UserName { get; set; } = string.Empty;
     public string AccessToken { get; set; } = string.Empty;
@@ -14,6 +15,7 @@ public sealed class SessionData
     public int MaxStreamingBitrateMbps { get; set; } = 0; // 0 = Direct Play (Original)
     public bool AutoPlayNext { get; set; } = true;
     public bool AutoSkipIntro { get; set; } = false;
+    public bool NormalizeAudio { get; set; } = false;
     public string? PreferredAudioLang { get; set; }
     public string? PreferredSubLang { get; set; }
     public Dictionary<string, SeriesTrackPreference> SeriesTrackPreferences { get; set; } = new();
@@ -415,6 +417,7 @@ public sealed class SavedAccount
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string ServerUrl { get; set; } = string.Empty;
+    public string FallbackServerUrl { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
     public string UserName { get; set; } = string.Empty;
     public string AccessToken { get; set; } = string.Empty;
@@ -568,4 +571,40 @@ public sealed class HomeShelfConfig
     public string Key { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public bool IsVisible { get; set; } = true;
+}
+
+public sealed class RemoteNowPlayingItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+}
+
+public sealed class RemotePlayState
+{
+    public long? PositionTicks { get; set; }
+    public bool IsPaused { get; set; }
+}
+
+public sealed class RemoteSessionInfo
+{
+    public string Id { get; set; } = string.Empty;
+    public string DeviceName { get; set; } = string.Empty;
+    public string DeviceId { get; set; } = string.Empty;
+    public string Client { get; set; } = string.Empty;
+    public string UserName { get; set; } = string.Empty;
+    public bool SupportsRemoteControl { get; set; }
+    public RemoteNowPlayingItem? NowPlayingItem { get; set; }
+    public RemotePlayState? PlayState { get; set; }
+}
+
+public sealed class RemoteSubtitleInfo
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string ProviderName { get; set; } = string.Empty;
+    public string Format { get; set; } = string.Empty;
+    public string ThreeLetterISOLanguageName { get; set; } = string.Empty;
+    public int? DownloadCount { get; set; }
+    public bool IsHashMatch { get; set; }
 }

@@ -57,6 +57,8 @@ public partial class MainWindow : Window
     private readonly SmtcService _smtc = new();
     private GamepadService? _gamepad;
     private RemoteSessionService? _remoteSession;
+    private RemoteSessionInfo? _activeOtherSession;
+    private DispatcherTimer? _sleepTimer;
     private readonly DispatcherTimer _progressReportTimer;
     private readonly DispatcherTimer _upNextTimer;
     private readonly DispatcherTimer _globalToastTimer;
@@ -302,7 +304,7 @@ public partial class MainWindow : Window
             Activate();
         });
         _tray.ContextMenuRequested += () => Dispatcher.BeginInvoke(ShowTrayContextMenu);
-        _tray.Initialize(this, "Jellyfin Client");
+        _tray.Initialize(this, "CStream");
         _smtc.PlayRequested += () => Dispatcher.BeginInvoke(async () => await _mpv.SetPauseAsync(false));
         _smtc.PauseRequested += () => Dispatcher.BeginInvoke(async () => await _mpv.SetPauseAsync(true));
         _smtc.NextRequested += () => Dispatcher.BeginInvoke(async () => await PlayNextEpisodeAsync());
@@ -377,6 +379,25 @@ public partial class MainWindow : Window
             }
         });
         _remoteSession.StartOrRestart();
+        FallbackServerUrlBox.Text = _vm.Session.FallbackServerUrl ?? string.Empty;
+        NormalizeAudioCheck.IsChecked = _vm.Session.NormalizeAudio;
+        _ = Task.Run(async () =>
+        {
+            if (_vm.Session.IsAuthenticated)
+            {
+                var updated = await _api.SelectBestOrRediscoverServerAsync(_vm.Session);
+                if (!string.IsNullOrWhiteSpace(updated))
+                {
+                    await Dispatcher.BeginInvoke(() =>
+                    {
+                        _sessionStore.Save(_vm.Session);
+                        _remoteSession.StartOrRestart();
+                        ShowGlobalToast($"Servidor conectado: {updated}");
+                    });
+                }
+                await RefreshRemotePlayingBannerAsync();
+            }
+        });
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         var s = _vm.Session;
         if (s.WindowWidth is >= 960 && s.WindowHeight is >= 620)
@@ -580,6 +601,15 @@ public partial class MainWindow : Window
             ppMi.Click += async (_, _) => await _mpv.TogglePauseAsync();
             menu.Items.Add(ppMi);
         }
+
+        var sleepMenu = new MenuItem { Header = "Sleep Timer" };
+        foreach (var min in new[] { 0, 15, 30, 45, 60 })
+        {
+            var mi = new MenuItem { Header = min == 0 ? "Desactivado" : $"{min} minutos" };
+            mi.Click += (_, _) => SetSleepTimerMinutes(min);
+            sleepMenu.Items.Add(mi);
+        }
+        menu.Items.Add(sleepMenu);
 
         menu.Items.Add(new Separator());
         var exitMi = new MenuItem { Header = "Salir" };
@@ -2972,6 +3002,7 @@ public partial class MainWindow : Window
         _smtc.Dispose();
         _gamepad?.Dispose();
         _remoteSession?.Dispose();
+        _sleepTimer?.Stop();
         _tray.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _progressReportTimer.Stop();
@@ -3033,5 +3064,226 @@ public partial class MainWindow : Window
 
         _isClosingComplete = true;
         Close();
+    }
+
+    private async Task RefreshRemotePlayingBannerAsync()
+    {
+        try
+        {
+            var sessions = await _api.GetActiveRemoteSessionsAsync();
+            var playing = sessions.FirstOrDefault(s => s.NowPlayingItem is { Id.Length: > 0 });
+            await Dispatcher.BeginInvoke(() =>
+            {
+                _activeOtherSession = playing;
+                if (playing?.NowPlayingItem is { } np)
+                {
+                    var device = !string.IsNullOrWhiteSpace(playing.DeviceName) ? playing.DeviceName :
+                                 !string.IsNullOrWhiteSpace(playing.Client) ? playing.Client : "otro dispositivo";
+                    var posSec = (int)((playing.PlayState?.PositionTicks ?? 0L) / 10_000_000L);
+                    RemotePlayingTitle.Text = $"Viéndose en {device}";
+                    RemotePlayingSubtitle.Text = $"{np.Name} • min. {posSec / 60}:{posSec % 60:00}";
+                    RemotePlayingBanner.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    RemotePlayingBanner.Visibility = Visibility.Collapsed;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("RefreshRemotePlayingBannerAsync failed", ex);
+        }
+    }
+
+    private async void PullRemoteSession_Click(object sender, RoutedEventArgs e)
+    {
+        var np = _activeOtherSession?.NowPlayingItem;
+        if (np is null || string.IsNullOrWhiteSpace(np.Id)) return;
+        var startSec = (_activeOtherSession?.PlayState?.PositionTicks ?? 0L) / 10_000_000.0;
+        try
+        {
+            var item = await _api.GetItemAsync(np.Id);
+            await StartPlaybackAsync(item, startSec);
+        }
+        catch (Exception ex)
+        {
+            ShowGlobalToast($"No se pudo traer la reproducción: {ex.Message}");
+        }
+    }
+
+    private void SaveFallbackUrl_Click(object sender, RoutedEventArgs e)
+    {
+        var url = JellyfinApiClient.NormalizeServerUrl(FallbackServerUrlBox.Text);
+        _vm.Session.FallbackServerUrl = url;
+        FallbackServerUrlBox.Text = url;
+        _sessionStore.Save(_vm.Session);
+        FallbackUrlStatus.Text = string.IsNullOrWhiteSpace(url)
+            ? "URL de respaldo eliminada."
+            : $"URL de respaldo guardada: {url}";
+        ShowGlobalToast("URL de respaldo guardada");
+    }
+
+    private async void ScanLanIp_Click(object sender, RoutedEventArgs e)
+    {
+        FallbackUrlStatus.Text = "Escaneando red local (UDP 7359)...";
+        try
+        {
+            var found = await ServerDiscoveryService.DiscoverLocalServersAsync(2200);
+            var working = found.FirstOrDefault();
+            if (working is not null)
+            {
+                var ping = await _api.PingServerAsync(working.Address);
+                if (ping is not null)
+                {
+                    _vm.Session.ServerUrl = working.Address;
+                    _api.ConfigureSession(_vm.Session);
+                    _sessionStore.Save(_vm.Session);
+                    _remoteSession?.StartOrRestart();
+                    FallbackUrlStatus.Text = $"Encontrado: {working.Address} ({ping} ms)";
+                    ShowGlobalToast($"Servidor actualizado: {working.Address}");
+                    return;
+                }
+            }
+            FallbackUrlStatus.Text = "No se encontró ningún servidor Jellyfin en la red local.";
+        }
+        catch (Exception ex)
+        {
+            FallbackUrlStatus.Text = $"Error escaneando red: {ex.Message}";
+        }
+    }
+
+    private async void NormalizeAudioCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        var enabled = NormalizeAudioCheck.IsChecked == true;
+        _vm.Session.NormalizeAudio = enabled;
+        _sessionStore.Save(_vm.Session);
+        if (_mpv.IsRunning)
+        {
+            await _mpv.SetAudioNormalizationAsync(enabled);
+        }
+    }
+
+    private void SleepTimerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SleepTimerCombo?.SelectedItem is ComboBoxItem cbi && int.TryParse(cbi.Tag?.ToString(), out var minutes))
+        {
+            SetSleepTimerMinutes(minutes);
+        }
+    }
+
+    private void SetSleepTimerMinutes(int minutes)
+    {
+        _sleepTimer?.Stop();
+        if (minutes <= 0)
+        {
+            ShowGlobalToast("Sleep Timer desactivado");
+            return;
+        }
+        _sleepTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
+        _sleepTimer.Tick += async (_, _) =>
+        {
+            _sleepTimer?.Stop();
+            if (_vm.IsPlayerActive)
+            {
+                await _mpv.SetPauseAsync(true);
+                ShowGlobalToast("Sleep Timer finalizado — reproducción pausada");
+            }
+        };
+        _sleepTimer.Start();
+        ShowGlobalToast($"Sleep Timer activado: {minutes} min");
+    }
+
+    private void SearchRemoteSubtitles_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not BaseItemDto item) return;
+
+        var dialog = new Window
+        {
+            Title = $"Subtítulos online — {item.Name}",
+            Width = 540,
+            Height = 460,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = (System.Windows.Media.Brush)FindResource("BgDeep"),
+            ResizeMode = ResizeMode.NoResize
+        };
+
+        var root = new DockPanel { Margin = new Thickness(18) };
+        var topBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        var langCombo = new ComboBox { Width = 140, Height = 30, Margin = new Thickness(0, 0, 10, 0) };
+        langCombo.Items.Add(new ComboBoxItem { Content = "Español (spa)", Tag = "spa" });
+        langCombo.Items.Add(new ComboBoxItem { Content = "Inglés (eng)", Tag = "eng" });
+        langCombo.SelectedIndex = 0;
+        var searchBtn = new Button { Content = "Buscar", Style = (Style)FindResource("PrimaryButton"), Padding = new Thickness(14, 5, 14, 5) };
+        var status = new TextBlock { Margin = new Thickness(0, 8, 0, 0), FontSize = 12, Foreground = (System.Windows.Media.Brush)FindResource("TextSecondary"), TextWrapping = TextWrapping.Wrap };
+        var listBox = new ListBox
+        {
+            Background = (System.Windows.Media.Brush)FindResource("BgCard"),
+            Foreground = (System.Windows.Media.Brush)FindResource("TextPrimary"),
+            BorderBrush = (System.Windows.Media.Brush)FindResource("Divider"),
+            BorderThickness = new Thickness(1)
+        };
+
+        topBar.Children.Add(langCombo);
+        topBar.Children.Add(searchBtn);
+        DockPanel.SetDock(topBar, Dock.Top);
+        DockPanel.SetDock(status, Dock.Bottom);
+        root.Children.Add(topBar);
+        root.Children.Add(status);
+        root.Children.Add(listBox);
+        dialog.Content = root;
+
+        async Task RunSearchAsync()
+        {
+            var lang = (langCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "spa";
+            status.Text = "Buscando subtítulos...";
+            listBox.Items.Clear();
+            try
+            {
+                var subs = await _api.SearchRemoteSubtitlesAsync(item.Id, lang);
+                if (subs.Count == 0)
+                {
+                    status.Text = "No se encontraron subtítulos en este idioma.";
+                    return;
+                }
+                foreach (var sub in subs.Take(25))
+                {
+                    var label = $"{sub.Name} [{sub.Format.ToUpperInvariant()}]" + (sub.IsHashMatch ? " • Hash exacto" : string.Empty);
+                    var b = new Button
+                    {
+                        Content = label,
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                        Style = (Style)FindResource("SecondaryButton"),
+                        Margin = new Thickness(2),
+                        Padding = new Thickness(10, 6, 10, 6),
+                        Tag = sub
+                    };
+                    b.Click += async (_, _) =>
+                    {
+                        status.Text = "Descargando subtítulo al servidor...";
+                        try
+                        {
+                            await _api.DownloadRemoteSubtitleAsync(item.Id, sub.Id);
+                            status.Text = "Subtítulo añadido al servidor. Reabre el vídeo para verlo.";
+                        }
+                        catch (Exception ex)
+                        {
+                            status.Text = $"Error descargando: {ex.Message}";
+                        }
+                    };
+                    listBox.Items.Add(b);
+                }
+                status.Text = $"Encontrados {subs.Count} subtítulo(s). Pulsa uno para descargarlo a Jellyfin.";
+            }
+            catch (Exception ex)
+            {
+                status.Text = $"Error buscando subtítulos (revisa el plugin OpenSubtitles): {ex.Message}";
+            }
+        }
+
+        searchBtn.Click += async (_, _) => await RunSearchAsync();
+        dialog.Loaded += async (_, _) => await RunSearchAsync();
+        dialog.ShowDialog();
     }
 }

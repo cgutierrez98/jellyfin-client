@@ -9,7 +9,7 @@ namespace JellyfinClient.Services;
 
 public sealed class JellyfinApiClient : IDisposable
 {
-    public const string ClientName = "JellyfinClient";
+    public const string ClientName = "CStream";
     public const string ClientVersion = "1.0.0";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -838,6 +838,100 @@ public sealed class JellyfinApiClient : IDisposable
             SupportsPersistentIdentifier = true
         };
         using var _ = await _http.PostAsJsonAsync($"{_serverUrl}/Sessions/Capabilities/Full", payload, JsonOptions, ct);
+    }
+
+    public static bool IsLanUrl(string url) =>
+        url.Contains("://192.168.", StringComparison.OrdinalIgnoreCase) ||
+        url.Contains("://10.", StringComparison.OrdinalIgnoreCase) ||
+        url.Contains("://172.", StringComparison.OrdinalIgnoreCase) ||
+        url.Contains(".local", StringComparison.OrdinalIgnoreCase);
+
+    public async Task<long?> PingServerAsync(string rawUrl, CancellationToken ct = default)
+    {
+        var baseUrl = NormalizeServerUrl(rawUrl);
+        if (string.IsNullOrWhiteSpace(baseUrl)) return null;
+        try
+        {
+            using var pingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            pingCts.CancelAfter(TimeSpan.FromSeconds(3));
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            using var resp = await _http.GetAsync($"{baseUrl}/System/Info/Public", pingCts.Token).ConfigureAwait(false);
+            sw.Stop();
+            return resp.IsSuccessStatusCode ? Math.Max(1, sw.ElapsedMilliseconds) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Pings active and fallback URLs (LAN vs Tailscale) in parallel; if a LAN IP is unreachable,
+    /// performs a UDP port 7359 rediscovery scan and switches automatically.
+    /// </summary>
+    public async Task<string?> SelectBestOrRediscoverServerAsync(SessionData session, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(session.ServerUrl)) return null;
+
+        var fallback = session.FallbackServerUrl?.Trim() ?? string.Empty;
+        var currentTask = PingServerAsync(session.ServerUrl, ct);
+        var fallbackTask = !string.IsNullOrWhiteSpace(fallback) && !string.Equals(fallback, session.ServerUrl, StringComparison.OrdinalIgnoreCase)
+            ? PingServerAsync(fallback, ct)
+            : Task.FromResult<long?>(null);
+
+        await Task.WhenAll(currentTask, fallbackTask).ConfigureAwait(false);
+        var currentMs = currentTask.Result;
+        var fallbackMs = fallbackTask.Result;
+
+        if (currentMs is null && IsLanUrl(session.ServerUrl))
+        {
+            var discovered = await ServerDiscoveryService.DiscoverLocalServersAsync(2000, ct).ConfigureAwait(false);
+            foreach (var srv in discovered)
+            {
+                if (string.Equals(srv.Address, session.ServerUrl, StringComparison.OrdinalIgnoreCase)) continue;
+                var ping = await PingServerAsync(srv.Address, ct).ConfigureAwait(false);
+                if (ping is not null)
+                {
+                    session.ServerUrl = srv.Address;
+                    ConfigureSession(session);
+                    return srv.Address;
+                }
+            }
+        }
+
+        if (fallbackMs is not null && (currentMs is null || fallbackMs + 15 < currentMs))
+        {
+            var old = session.ServerUrl;
+            session.ServerUrl = fallback;
+            session.FallbackServerUrl = old;
+            ConfigureSession(session);
+            return fallback;
+        }
+
+        return null;
+    }
+
+    public async Task<List<RemoteSessionInfo>> GetActiveRemoteSessionsAsync(CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var list = await GetJsonSafeAsync<List<RemoteSessionInfo>>($"{_serverUrl}/Sessions", ct).ConfigureAwait(false);
+        return (list ?? new List<RemoteSessionInfo>())
+            .Where(s => !string.IsNullOrWhiteSpace(s.Id) && !string.Equals(s.DeviceId, _deviceId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    public async Task<List<RemoteSubtitleInfo>> SearchRemoteSubtitlesAsync(string itemId, string language = "spa", CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Items/{Uri.EscapeDataString(itemId)}/RemoteSearch/Subtitles/{Uri.EscapeDataString(language)}";
+        return await GetJsonSafeAsync<List<RemoteSubtitleInfo>>(url, ct).ConfigureAwait(false) ?? new List<RemoteSubtitleInfo>();
+    }
+
+    public async Task DownloadRemoteSubtitleAsync(string itemId, string subtitleId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var url = $"{_serverUrl}/Items/{Uri.EscapeDataString(itemId)}/RemoteSearch/Subtitles/{Uri.EscapeDataString(subtitleId)}";
+        using var _ = await _http.PostAsync(url, null, ct).ConfigureAwait(false);
     }
 
     private void EnsureAuthenticated()
