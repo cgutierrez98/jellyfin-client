@@ -784,6 +784,12 @@
                                 ToolTip="Estadísticas técnicas (Tab)"
                                 Click="Stats_Click"
                                 Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource OsdIconBtn}"
+                                Content="📤"
+                                FontSize="14"
+                                ToolTip="Enviar vídeo a otro dispositivo"
+                                Click="Transfer_Click"
+                                Margin="0,0,4,0"/>
                         <Button x:Name="SpeedBtn"
                                 Style="{StaticResource OsdIconBtn}"
                                 Content="1x"

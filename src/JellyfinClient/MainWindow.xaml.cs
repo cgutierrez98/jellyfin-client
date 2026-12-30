@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _progressReportTimer;
     private readonly DispatcherTimer _upNextTimer;
     private readonly DispatcherTimer _globalToastTimer;
+    private readonly DispatcherTimer _remoteBannerTimer;
 
     private PlayerOverlayWindow? _overlay;
     private BaseItemDto? _playingItem;
@@ -242,6 +243,14 @@ public partial class MainWindow : Window
         _upNextTimer.Tick += async (_, _) => await OnUpNextTickAsync();
 
         _globalToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
+        _remoteBannerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        _remoteBannerTimer.Tick += async (_, _) =>
+        {
+            if (_vm.IsAuthenticated && !_vm.IsOfflineMode && (!_vm.IsPlayerActive || _isMiniPlayer))
+            {
+                await RefreshRemotePlayingBannerAsync();
+            }
+        };
         _globalToastTimer.Tick += (_, _) =>
         {
             _globalToastTimer.Stop();
@@ -434,6 +443,7 @@ public partial class MainWindow : Window
         if (_vm.IsAuthenticated)
         {
             _remoteSession.StartOrRestart();
+            _remoteBannerTimer.Start();
         }
     }
 
@@ -845,6 +855,7 @@ public partial class MainWindow : Window
         _overlay.AudioDelayChanged += async delay => await _mpv.SetAudioDelayAsync(delay);
         _overlay.ZoomModeChanged += async mode => await _mpv.SetZoomModeAsync(mode);
         _overlay.SubtitleScaleChanged += async scale => await _mpv.SetSubtitleScaleAsync(scale);
+        _overlay.TransferRequested += async () => await ShowTransferMenuAsync();
         _overlay.ScreenshotRequested += async () =>
         {
             try
@@ -3040,6 +3051,7 @@ public partial class MainWindow : Window
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _progressReportTimer.Stop();
         _upNextTimer.Stop();
+        _remoteBannerTimer.Stop();
         NativePower.AllowSleep();
 
         // Hide immediately so closing feels instantaneous while cleanup finishes
@@ -3131,17 +3143,101 @@ public partial class MainWindow : Window
 
     private async void PullRemoteSession_Click(object sender, RoutedEventArgs e)
     {
-        var np = _activeOtherSession?.NowPlayingItem;
-        if (np is null || string.IsNullOrWhiteSpace(np.Id)) return;
-        var startSec = (_activeOtherSession?.PlayState?.PositionTicks ?? 0L) / 10_000_000.0;
+        var session = _activeOtherSession;
+        var np = session?.NowPlayingItem;
+        if (session is null || np is null || string.IsNullOrWhiteSpace(np.Id)) return;
         try
         {
+            // Fetch fresh position right before pulling so the handoff is accurate to the second.
+            var freshSessions = await _api.GetActiveRemoteSessionsAsync();
+            var fresh = freshSessions.FirstOrDefault(s => string.Equals(s.Id, session.Id, StringComparison.OrdinalIgnoreCase)) ?? session;
+            var startSec = (fresh.PlayState?.PositionTicks ?? 0L) / 10_000_000.0;
             var item = await _api.GetItemAsync(np.Id);
+
+            RemotePlayingBanner.Visibility = Visibility.Collapsed;
+            _activeOtherSession = null;
+
             await StartPlaybackAsync(item, startSec);
+
+            // Stop playback on the source device (best-effort) so it doesn't keep playing in two places.
+            try
+            {
+                await _api.SendPlaystateCommandAsync(fresh.Id, "Stop");
+            }
+            catch (Exception stopEx)
+            {
+                AppLogger.Warn($"No se pudo detener la sesión origen: {stopEx.Message}");
+            }
+            ShowGlobalToast("Reproducción traída a este equipo");
         }
         catch (Exception ex)
         {
             ShowGlobalToast($"No se pudo traer la reproducción: {ex.Message}");
+        }
+    }
+
+    private async Task ShowTransferMenuAsync()
+    {
+        if (_playingItem is null)
+        {
+            ShowGlobalToast("No hay ningún vídeo reproduciéndose");
+            return;
+        }
+
+        try
+        {
+            var sessions = await _api.GetActiveRemoteSessionsAsync();
+            var targets = sessions.Where(s => s.SupportsRemoteControl).ToList();
+            if (targets.Count == 0)
+            {
+                ShowGlobalToast("No hay otros dispositivos compatibles activos");
+                return;
+            }
+
+            var menu = new ContextMenu();
+            foreach (var target in targets)
+            {
+                var label = !string.IsNullOrWhiteSpace(target.DeviceName) ? target.DeviceName :
+                            !string.IsNullOrWhiteSpace(target.Client) ? target.Client : "Dispositivo";
+                if (!string.IsNullOrWhiteSpace(target.Client) && !label.Contains(target.Client, StringComparison.OrdinalIgnoreCase))
+                {
+                    label += $" ({target.Client})";
+                }
+
+                var mi = new MenuItem { Header = $"Enviar a {label}" };
+                var capturedTarget = target;
+                mi.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        var itemId = _playingItem.Id;
+                        var ticks = (long)Math.Max(0, _currentPosition * 10_000_000.0);
+                        var ok = await _api.SendPlayToSessionAsync(capturedTarget.Id, itemId, ticks);
+                        if (ok)
+                        {
+                            ShowGlobalToast($"Vídeo enviado a {label}");
+                            await StopPlaybackAndExitAsync();
+                        }
+                        else
+                        {
+                            ShowGlobalToast($"No se pudo enviar a {label}");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowGlobalToast($"Error al enviar: {ex.Message}");
+                    }
+                };
+                menu.Items.Add(mi);
+            }
+
+            menu.PlacementTarget = _overlay ?? (UIElement)this;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Center;
+            menu.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShowGlobalToast($"Error buscando dispositivos: {ex.Message}");
         }
     }
 

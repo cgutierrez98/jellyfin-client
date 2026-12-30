@@ -924,6 +924,25 @@ public sealed class JellyfinApiClient : IDisposable
             .ToList();
     }
 
+    public async Task<bool> SendPlaystateCommandAsync(string sessionId, string command, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(command)) return false;
+        var url = $"{_serverUrl}/Sessions/{Uri.EscapeDataString(sessionId)}/Playing/{Uri.EscapeDataString(command)}";
+        using var response = await _http.PostAsync(url, null, ct).ConfigureAwait(false);
+        return response.IsSuccessStatusCode;
+    }
+
+    public async Task<bool> SendPlayToSessionAsync(string sessionId, string itemId, long startPositionTicks, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(itemId)) return false;
+        var ticks = Math.Max(0L, startPositionTicks);
+        var url = $"{_serverUrl}/Sessions/{Uri.EscapeDataString(sessionId)}/Playing?PlayCommand=PlayNow&ItemIds={Uri.EscapeDataString(itemId)}&StartPositionTicks={ticks}";
+        using var response = await _http.PostAsync(url, null, ct).ConfigureAwait(false);
+        return response.IsSuccessStatusCode;
+    }
+
     public async Task<List<RemoteSubtitleInfo>> SearchRemoteSubtitlesAsync(string itemId, string language = "spa", CancellationToken ct = default)
     {
         EnsureAuthenticated();

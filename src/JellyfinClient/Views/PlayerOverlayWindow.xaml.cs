@@ -88,6 +88,7 @@ public partial class PlayerOverlayWindow : Window
     public event Action? CancelUpNextRequested;
     public event Action? ScreenshotRequested;
     public event Action<bool>? AudioNormalizationChanged;
+    public event Action? TransferRequested;
     public event Action? StopRequested;
 
     public PlayerOverlayWindow()
@@ -1067,6 +1068,7 @@ public partial class PlayerOverlayWindow : Window
 
     private void Zoom_Click(object sender, RoutedEventArgs e) => CycleZoomMode();
     private void Stats_Click(object sender, RoutedEventArgs e) => ToggleStatsPanel();
+    private void Transfer_Click(object sender, RoutedEventArgs e) => TransferRequested?.Invoke();
 
     private void CycleZoomMode()
     {
