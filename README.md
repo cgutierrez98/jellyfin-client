@@ -1,4 +1,4 @@
-# Jellyfin Client para Windows
+# CStream para Windows
 
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![Platform](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
@@ -6,7 +6,7 @@
 ![Release](https://img.shields.io/github/v/release/cgutierrez98/jellyfin-client?label=Release&color=E50914)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-Cliente de escritorio nativo para Windows desarrollado en **.NET 10 / WPF**, diseñado para reproducción **Direct Play** de películas, series y anime (MKV, HEVC y subtítulos ASS/SSA con estilos), con soporte opcional de modo remoto HLS y **4 skins con diseño y distribución distintos**.
+**CStream** es un cliente de escritorio nativo para Windows conectado a **Jellyfin**, desarrollado en **.NET 10 / WPF** y diseñado para reproducción **Direct Play** de películas, series y anime (MKV, HEVC y subtítulos ASS/SSA con estilos), con soporte opcional de modo remoto HLS, **4 skins con diseño y distribución distintos** (incluyendo el OSD del reproductor), **transferencia entre dispositivos** y **endurecimiento de seguridad**.
 
 Integra el motor de vídeo **`mpv`** directamente en el instalador para funcionar desde el primer arranque sin configuraciones adicionales.
 
@@ -36,8 +36,11 @@ Integra el motor de vídeo **`mpv`** directamente en el instalador para funciona
   - **Amatista:** navegación superior editorial, *Hero* alto (`350 px`), botones en forma de píldora (`20 px`) y acento morado sobre obsidiana violeta.
 - **Temas:** *Oscuro*, *Claro* y *Sistema (Windows)* combinables con cualquiera de las 4 skins y barra de título nativa (DWM). El reproductor siempre permanece oscuro.
 - **Integración con Windows:** icono en la bandeja del sistema (*System Tray*), botones de transporte en la barra de tareas, teclas multimedia físicas y **SMTC nativo** de Windows 10/11 (mediante `RoGetActivationFactory`) con carátula y controles.
-- **Perfiles y sesión segura:** cambio rápido entre usuarios/servidores guardados desde el **avatar superior** (tokens cifrados con **DPAPI** en `%LOCALAPPDATA%\JellyfinClient\session.json`, la contraseña nunca se guarda) y tarjeta de estadísticas de visionado.
-- **Actualizaciones automáticas:** comprueba releases en `cgutierrez98/jellyfin-client`, muestra notas de la versión, descarga el `.msi` con barra de progreso en vivo y limpia automáticamente instaladores antiguos en `%TEMP%` al arrancar.
+- **Perfiles y sesión segura:** cambio rápido entre usuarios/servidores guardados desde el **avatar superior**, PIN de acceso local opcional (hash SHA-256 con sal), migración automática de `%LOCALAPPDATA%\JellyfinClient` → `%LOCALAPPDATA%\CStream` (tokens cifrados con **DPAPI**, la contraseña nunca se guarda) y verificación de `ServerId` en descubrimiento UDP `7359` y servidores fallback.
+- **Control remoto y transferencia entre dispositivos:** receptor WebSocket autenticado por cabeceras (`Authorization` / `X-Emby-Token`, sin token en URL y con límite anti-DoS), banner **Traer aquí** con refresco periódico y botón **`📤 Enviar a otro dispositivo`** en el OSD del reproductor.
+- **Control por mando (XInput):** soporte nativo para los 4 slots de mandos Xbox / compatibles tanto en navegación de biblioteca como en reproducción.
+- **Experiencia de biblioteca v2.0:** estantes de Inicio reordenables y ocultables, **vistas/filtros inteligentes guardados**, **tráilers integrados**, **modo sin conexión automático** (acceso directo a descargas locales), planificador **Modo viaje / fin de semana**, **cola de reproducción persistente**, **historial de búsqueda**, opacidad del mini-reproductor, selector de monitor preferido para pantalla completa y **atajos de teclado personalizables**.
+- **Actualizaciones automáticas seguras:** comprueba releases en GitHub, descarga `CStream-Setup-<ver>.msi` solo desde orígenes `https://` de GitHub con barra de progreso en vivo, verifica el hash **`SHA-256`** cuando está disponible y limpia automáticamente instaladores antiguos en `%TEMP%` al arrancar.
 - **Rendimiento:** carga paralela de inicio, caché de imágenes en streaming con `PathCache` en O(1) y límite de `250 MB` en disco, caché de *tiles* Trickplay, brochas y *easings* congelados, animaciones en GPU y compilación *ReadyToRun* (`win-x64`).
 
 ---

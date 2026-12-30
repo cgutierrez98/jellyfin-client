@@ -1685,6 +1685,37 @@
                                 <ComboBoxItem Content="Episodios" Tag="Episode"/>
                             </ComboBox>
                         </DockPanel>
+                        <DockPanel DockPanel.Dock="Top"
+                                   Margin="0,0,0,12"
+                                   Visibility="{Binding HasSearchHistory, Converter={StaticResource BoolToVis}}">
+                            <Button DockPanel.Dock="Right"
+                                    Content="✕ Limpiar"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Padding="8,3"
+                                    FontSize="11.5"
+                                    Command="{Binding ClearSearchHistoryCommand}"/>
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Recientes:" Foreground="{DynamicResource TextMuted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ItemsControl ItemsSource="{Binding SearchHistory}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Padding="10,3"
+                                                    FontSize="11.5"
+                                                    Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.UseSearchHistoryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </WrapPanel>
+                        </DockPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,0,28">
                             <Grid>
                                 <ItemsControl ItemsSource="{Binding SearchResults}" ItemTemplate="{StaticResource PosterCardTemplate}">
@@ -2327,6 +2358,91 @@
                                                FontSize="12"
                                                Margin="0,10,0,0"
                                                Visibility="{Binding StatusMessage, Converter={StaticResource NullToVis}}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="22" Margin="0,16,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Preferencias avanzadas" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Mini-reproductor, monitor de pantalla completa, PIN de perfil y atajos de teclado." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,14"/>
+
+                                    <TextBlock Text="Opacidad del mini-reproductor" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                                    <DockPanel Margin="0,0,0,14">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding MiniPlayerOpacity, StringFormat={}{0:P0}}"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   FontSize="12"
+                                                   Width="44"
+                                                   TextAlignment="Right"
+                                                   VerticalAlignment="Center"/>
+                                        <Slider Minimum="0.4"
+                                                Maximum="1.0"
+                                                TickFrequency="0.05"
+                                                IsSnapToTickEnabled="True"
+                                                Value="{Binding MiniPlayerOpacity, Mode=TwoWay}"/>
+                                    </DockPanel>
+
+                                    <TextBlock Text="Monitor preferido para pantalla completa" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                                    <ComboBox ItemsSource="{Binding AvailableMonitors}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Index"
+                                              SelectedValue="{Binding SelectedMonitorIndex, Mode=TwoWay}"
+                                              Width="280"
+                                              Height="32"
+                                              HorizontalAlignment="Left"
+                                              Margin="0,0,0,16"/>
+
+                                    <TextBlock Text="PIN de acceso local (mín. 4 dígitos)" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                        <PasswordBox x:Name="ProfilePinBox"
+                                                     Width="140"
+                                                     Height="32"
+                                                     VerticalContentAlignment="Center"
+                                                     Margin="0,0,8,0"/>
+                                        <Button Content="Establecer PIN"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="12,6"
+                                                Margin="0,0,8,0"
+                                                Click="SaveProfilePin_Click"/>
+                                        <Button Content="Quitar PIN"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="12,6"
+                                                Visibility="{Binding HasProfilePin, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding ClearProfilePinCommand}"/>
+                                    </StackPanel>
+
+                                    <TextBlock Text="Atajos de teclado personalizados" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
+                                    <UniformGrid Columns="3" Margin="0,0,0,12">
+                                        <StackPanel Margin="0,0,10,8">
+                                            <TextBlock Text="Play / Pausa" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}" Text="{Binding HotkeyPlayPause, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,10,8">
+                                            <TextBlock Text="Pantalla completa" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}" Text="{Binding HotkeyFullscreen, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,0,8">
+                                            <TextBlock Text="Mini-reproductor" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}" Text="{Binding HotkeyMiniPlayer, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,10,0">
+                                            <TextBlock Text="Captura" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}" Text="{Binding HotkeyScreenshot, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,10,0">
+                                            <TextBlock Text="Saltar intro/créditos" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}" Text="{Binding HotkeySkipSegment, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,0,0">
+                                            <TextBlock Text="Subtítulos" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBox Style="{StaticResource DarkTextBox}" Text="{Binding HotkeySubtitles, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <Button Content="Guardar atajos"
+                                            Style="{StaticResource SecondaryButton}"
+                                            HorizontalAlignment="Left"
+                                            Padding="14,7"
+                                            Click="SaveHotkeys_Click"/>
                                 </StackPanel>
                             </Border>
 

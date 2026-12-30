@@ -48,6 +48,10 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshHomeShelfConfigs();
         RefreshSavedSmartViews();
         RefreshLocalDownloads();
+        RestorePlaybackQueue();
+        RefreshSearchHistory();
+        RefreshMonitorOptions();
+        LoadAdvancedSettingsFromSession();
         RefreshSavedAccounts();
         CurrentVersionLabel = $"v{UpdateService.GetCurrentVersionString()}";
         RefreshMpvStatus();
@@ -96,6 +100,19 @@ public sealed partial class MainViewModel : ObservableObject
     public RangeObservableCollection<HomeShelfConfig> HomeShelfConfigs { get; } = new();
     public RangeObservableCollection<SavedSmartView> SavedSmartViews { get; } = new();
     public RangeObservableCollection<BaseItemDto> MarathonPlan { get; } = new();
+    public RangeObservableCollection<string> SearchHistory { get; } = new();
+    public RangeObservableCollection<MonitorOption> AvailableMonitors { get; } = new();
+
+    [ObservableProperty] private bool _hasSearchHistory;
+    [ObservableProperty] private bool _hasProfilePin;
+    [ObservableProperty] private double _miniPlayerOpacity = 1.0;
+    [ObservableProperty] private int _selectedMonitorIndex = -1;
+    [ObservableProperty] private string _hotkeyPlayPause = "Space";
+    [ObservableProperty] private string _hotkeyFullscreen = "F";
+    [ObservableProperty] private string _hotkeyMiniPlayer = "I";
+    [ObservableProperty] private string _hotkeyScreenshot = "S";
+    [ObservableProperty] private string _hotkeySkipSegment = "Enter";
+    [ObservableProperty] private string _hotkeySubtitles = "C";
 
     [ObservableProperty] private bool _isOfflineMode;
     [ObservableProperty] private bool _hasLocalDownloads;
@@ -1039,6 +1056,182 @@ public sealed partial class MainViewModel : ObservableObject
     {
         HasQueueItems = PlaybackQueue.Count > 0;
         QueueButtonLabel = PlaybackQueue.Count > 0 ? $"≡ Cola ({PlaybackQueue.Count})" : "≡ Cola";
+        Session.SavedQueueItems = PlaybackQueue
+            .Select(q => new SavedQueueItem
+            {
+                Id = q.Id,
+                Name = q.Name,
+                SeriesName = q.SeriesName,
+                Type = q.Type,
+                RunTimeTicks = q.RunTimeTicks
+            })
+            .ToList();
+        _sessionStore.Save(Session);
+    }
+
+    private void RestorePlaybackQueue()
+    {
+        if (Session.SavedQueueItems.Count == 0) return;
+        var restored = Session.SavedQueueItems
+            .Where(s => !string.IsNullOrWhiteSpace(s.Id))
+            .Select(s => new BaseItemDto
+            {
+                Id = s.Id,
+                Name = s.Name,
+                SeriesName = s.SeriesName,
+                Type = string.IsNullOrWhiteSpace(s.Type) ? "Movie" : s.Type,
+                RunTimeTicks = s.RunTimeTicks
+            })
+            .ToList();
+        PlaybackQueue.ReplaceAll(restored);
+        HasQueueItems = PlaybackQueue.Count > 0;
+        QueueButtonLabel = PlaybackQueue.Count > 0 ? $"≡ Cola ({PlaybackQueue.Count})" : "≡ Cola";
+    }
+
+    private void RefreshSearchHistory()
+    {
+        SearchHistory.ReplaceAll(Session.SearchHistory.Take(10).ToList());
+        HasSearchHistory = SearchHistory.Count > 0;
+    }
+
+    private void RecordSearchHistory(string query)
+    {
+        var q = query.Trim();
+        if (q.Length < 2) return;
+        Session.SearchHistory.RemoveAll(h => string.Equals(h, q, StringComparison.OrdinalIgnoreCase));
+        Session.SearchHistory.Insert(0, q);
+        if (Session.SearchHistory.Count > 10)
+        {
+            Session.SearchHistory.RemoveRange(10, Session.SearchHistory.Count - 10);
+        }
+        _sessionStore.Save(Session);
+        RefreshSearchHistory();
+    }
+
+    [RelayCommand]
+    public void ClearSearchHistory()
+    {
+        Session.SearchHistory.Clear();
+        _sessionStore.Save(Session);
+        RefreshSearchHistory();
+    }
+
+    [RelayCommand]
+    public void UseSearchHistory(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return;
+        SearchQuery = query;
+    }
+
+    public void RefreshMonitorOptions()
+    {
+        var options = new List<MonitorOption> { new() { Index = -1, Label = "Automático (pantalla actual)" } };
+        var monitors = ScreenHelper.GetMonitorBounds();
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var r = monitors[i];
+            options.Add(new MonitorOption
+            {
+                Index = i,
+                Label = $"Monitor {i + 1} ({(int)r.Width}×{(int)r.Height})"
+            });
+        }
+        AvailableMonitors.ReplaceAll(options);
+    }
+
+    private void LoadAdvancedSettingsFromSession()
+    {
+        HasProfilePin = !string.IsNullOrWhiteSpace(Session.ProfilePinHash);
+        MiniPlayerOpacity = Math.Clamp(Session.MiniPlayerOpacity <= 0 ? 1.0 : Session.MiniPlayerOpacity, 0.4, 1.0);
+        SelectedMonitorIndex = Session.PreferredMonitorIndex;
+        HotkeyPlayPause = GetCustomHotkey("PlayPause", "Space");
+        HotkeyFullscreen = GetCustomHotkey("Fullscreen", "F");
+        HotkeyMiniPlayer = GetCustomHotkey("MiniPlayer", "I");
+        HotkeyScreenshot = GetCustomHotkey("Screenshot", "S");
+        HotkeySkipSegment = GetCustomHotkey("SkipSegment", "Enter");
+        HotkeySubtitles = GetCustomHotkey("Subtitles", "C");
+    }
+
+    public string GetCustomHotkey(string action, string fallback) =>
+        Session.CustomHotkeys.TryGetValue(action, out var k) && !string.IsNullOrWhiteSpace(k)
+            ? k.Trim()
+            : fallback;
+
+    partial void OnMiniPlayerOpacityChanged(double value)
+    {
+        var clamped = Math.Clamp(value, 0.4, 1.0);
+        if (Math.Abs(Session.MiniPlayerOpacity - clamped) > 0.005)
+        {
+            Session.MiniPlayerOpacity = clamped;
+            _sessionStore.Save(Session);
+        }
+    }
+
+    partial void OnSelectedMonitorIndexChanged(int value)
+    {
+        if (Session.PreferredMonitorIndex != value)
+        {
+            Session.PreferredMonitorIndex = value;
+            _sessionStore.Save(Session);
+        }
+    }
+
+    public void SaveCustomHotkeys()
+    {
+        Session.CustomHotkeys["PlayPause"] = NormalizeKeyName(HotkeyPlayPause, "Space");
+        Session.CustomHotkeys["Fullscreen"] = NormalizeKeyName(HotkeyFullscreen, "F");
+        Session.CustomHotkeys["MiniPlayer"] = NormalizeKeyName(HotkeyMiniPlayer, "I");
+        Session.CustomHotkeys["Screenshot"] = NormalizeKeyName(HotkeyScreenshot, "S");
+        Session.CustomHotkeys["SkipSegment"] = NormalizeKeyName(HotkeySkipSegment, "Enter");
+        Session.CustomHotkeys["Subtitles"] = NormalizeKeyName(HotkeySubtitles, "C");
+        _sessionStore.Save(Session);
+        LoadAdvancedSettingsFromSession();
+        StatusMessage = "Atajos de teclado guardados.";
+    }
+
+    private static string NormalizeKeyName(string? value, string fallback)
+    {
+        var cleaned = (value ?? string.Empty).Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+    }
+
+    private string HashPin(string pin)
+    {
+        var salted = System.Text.Encoding.UTF8.GetBytes($"{Session.DeviceId}:{pin}");
+        var hash = System.Security.Cryptography.SHA256.HashData(salted);
+        return Convert.ToHexString(hash);
+    }
+
+    public void SetProfilePin(string pin)
+    {
+        var trimmed = (pin ?? string.Empty).Trim();
+        if (trimmed.Length < 4 || !trimmed.All(char.IsAsciiDigit))
+        {
+            ErrorMessage = "El PIN debe tener al menos 4 dígitos numéricos.";
+            return;
+        }
+        Session.ProfilePinHash = HashPin(trimmed);
+        _sessionStore.Save(Session);
+        HasProfilePin = true;
+        StatusMessage = "PIN de perfil activado.";
+    }
+
+    [RelayCommand]
+    public void ClearProfilePin()
+    {
+        Session.ProfilePinHash = null;
+        _sessionStore.Save(Session);
+        HasProfilePin = false;
+        StatusMessage = "PIN de perfil eliminado.";
+    }
+
+    public bool VerifyProfilePin(string pin)
+    {
+        if (string.IsNullOrWhiteSpace(Session.ProfilePinHash)) return true;
+        var expected = System.Text.Encoding.ASCII.GetBytes(Session.ProfilePinHash);
+        var actual = System.Text.Encoding.ASCII.GetBytes(HashPin((pin ?? string.Empty).Trim()));
+        return expected.Length == actual.Length &&
+               System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual);
     }
 
     [RelayCommand]
@@ -1084,6 +1277,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (!ct.IsCancellationRequested)
             {
                 SearchResults.ReplaceAll(results);
+                RecordSearchHistory(query);
             }
         }
         catch (OperationCanceledException)
@@ -1632,6 +1826,10 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshHomeShelfConfigs();
         RefreshSavedSmartViews();
         RefreshLocalDownloads();
+        RestorePlaybackQueue();
+        RefreshSearchHistory();
+        RefreshMonitorOptions();
+        LoadAdvancedSettingsFromSession();
         RefreshSavedAccounts();
         _ = LoadWatchStatsAsync();
         NavigateTo("Settings");

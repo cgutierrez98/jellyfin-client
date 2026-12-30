@@ -25,6 +25,12 @@ public sealed class SessionData
     public List<string> HomeShelfOrder { get; set; } = new();
     public List<string> HiddenHomeShelves { get; set; } = new();
     public List<SavedSmartView> SavedSmartViews { get; set; } = new();
+    public List<SavedQueueItem> SavedQueueItems { get; set; } = new();
+    public List<string> SearchHistory { get; set; } = new();
+    public string? ProfilePinHash { get; set; }
+    public double MiniPlayerOpacity { get; set; } = 1.0;
+    public int PreferredMonitorIndex { get; set; } = -1;
+    public Dictionary<string, string> CustomHotkeys { get; set; } = new();
     public string? GitHubRepo { get; set; } = Services.UpdateService.DefaultGitHubRepo;
     public string Theme { get; set; } = Services.ThemeService.DarkTheme;
     public string Skin { get; set; } = Services.ThemeService.ClassicSkin;
@@ -573,6 +579,21 @@ public sealed class HomeShelfConfig
     public string Key { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public bool IsVisible { get; set; } = true;
+}
+
+public sealed class SavedQueueItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? SeriesName { get; set; }
+    public string Type { get; set; } = "Movie";
+    public long? RunTimeTicks { get; set; }
+}
+
+public sealed class MonitorOption
+{
+    public int Index { get; set; } = -1;
+    public string Label { get; set; } = "Automático (pantalla actual)";
 }
 
 public sealed class RemoteNowPlayingItem

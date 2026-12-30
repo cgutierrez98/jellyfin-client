@@ -122,6 +122,10 @@ public partial class MainWindow : Window
                     };
                 }
             }
+            else if (e.PropertyName == nameof(MainViewModel.MiniPlayerOpacity) && _overlay is not null && _isMiniPlayer)
+            {
+                _overlay.Opacity = Math.Clamp(_vm.MiniPlayerOpacity, 0.4, 1.0);
+            }
             else if (e.PropertyName == nameof(MainViewModel.StatusMessage) && !string.IsNullOrWhiteSpace(_vm.StatusMessage))
             {
                 Dispatcher.BeginInvoke(() => ShowGlobalToast(_vm.StatusMessage));
@@ -445,6 +449,18 @@ public partial class MainWindow : Window
             _remoteSession.StartOrRestart();
             _remoteBannerTimer.Start();
         }
+    }
+
+    private void SaveProfilePin_Click(object sender, RoutedEventArgs e)
+    {
+        var pin = ProfilePinBox.Password;
+        ProfilePinBox.Password = string.Empty;
+        _vm.SetProfilePin(pin);
+    }
+
+    private void SaveHotkeys_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.SaveCustomHotkeys();
     }
 
     private async void LoginButton_Click(object sender, RoutedEventArgs e)
@@ -2472,6 +2488,14 @@ public partial class MainWindow : Window
             _previousBounds = new Rect(Left, Top, Width, Height);
 
             var monitorBounds = GetCurrentMonitorBounds();
+            if (_vm.SelectedMonitorIndex >= 0)
+            {
+                var monitors = ScreenHelper.GetMonitorBounds();
+                if (_vm.SelectedMonitorIndex < monitors.Count)
+                {
+                    monitorBounds = monitors[_vm.SelectedMonitorIndex];
+                }
+            }
 
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
