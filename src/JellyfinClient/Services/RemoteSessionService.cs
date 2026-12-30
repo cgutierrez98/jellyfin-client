@@ -13,6 +13,8 @@ public sealed record RemotePlayCommand(string ItemId, double StartSeconds);
 /// </summary>
 public sealed class RemoteSessionService : IDisposable
 {
+    private const int MaxMessageBytes = 1024 * 1024; // 1 MB guard against oversized/infinite frames
+
     private readonly JellyfinApiClient _api;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -75,9 +77,10 @@ public sealed class RemoteSessionService : IDisposable
             : baseUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                 ? "ws://" + baseUrl["http://".Length..]
                 : "ws://" + baseUrl;
-        var encodedToken = Uri.EscapeDataString(_api.AccessToken);
         var encodedDevice = Uri.EscapeDataString(_api.DeviceId);
-        return new Uri($"{wsBase}/socket?api_key={encodedToken}&deviceId={encodedDevice}");
+        // Send token strictly via Authorization / X-Emby-Token headers instead of URL query string
+        // so it is never leaked into server or reverse-proxy access logs.
+        return new Uri($"{wsBase}/socket?deviceId={encodedDevice}");
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
@@ -89,6 +92,15 @@ public sealed class RemoteSessionService : IDisposable
             {
                 using var ws = new ClientWebSocket();
                 ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(25);
+                var authHeader = _api.BuildAuthorizationHeader();
+                if (!string.IsNullOrWhiteSpace(authHeader) && !authHeader.Contains('\r') && !authHeader.Contains('\n'))
+                {
+                    ws.Options.SetRequestHeader("Authorization", authHeader);
+                }
+                if (!string.IsNullOrWhiteSpace(_api.AccessToken) && !_api.AccessToken.Contains('\r') && !_api.AccessToken.Contains('\n'))
+                {
+                    ws.Options.SetRequestHeader("X-Emby-Token", _api.AccessToken);
+                }
                 var uri = BuildSocketUri();
                 await ws.ConnectAsync(uri, ct).ConfigureAwait(false);
                 attempt = 0;
@@ -144,6 +156,13 @@ public sealed class RemoteSessionService : IDisposable
             }
 
             sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+            if (sb.Length > MaxMessageBytes)
+            {
+                AppLogger.Warn("RemoteSessionService: mensaje WebSocket excede el límite máximo; cerrando conexión.");
+                sb.Clear();
+                await ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, "message too big", CancellationToken.None).ConfigureAwait(false);
+                break;
+            }
             if (!result.EndOfMessage) continue;
 
             var payload = sb.ToString();
@@ -181,8 +200,8 @@ public sealed class RemoteSessionService : IDisposable
                         itemIds.GetArrayLength() > 0)
                     {
                         var itemId = itemIds[0].GetString() ?? string.Empty;
-                        var startTicks = data.TryGetProperty("StartPositionTicks", out var ticksProp) && ticksProp.TryGetInt64(out var t) ? t : 0L;
-                        if (!string.IsNullOrWhiteSpace(itemId))
+                        var startTicks = data.TryGetProperty("StartPositionTicks", out var ticksProp) && ticksProp.TryGetInt64(out var t) ? Math.Max(0L, t) : 0L;
+                        if (!string.IsNullOrWhiteSpace(itemId) && itemId.Length <= 64 && itemId.All(c => char.IsLetterOrDigit(c) || c == '-'))
                         {
                             AppLogger.Info($"RemoteSessionService: Play recibido ({itemId})");
                             PlayRequested?.Invoke(new RemotePlayCommand(itemId, startTicks / 10_000_000.0));
