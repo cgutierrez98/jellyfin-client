@@ -76,7 +76,7 @@ public class CoreTests
             url);
 
         var header = api.BuildAuthorizationHeader();
-        Assert.Contains("MediaBrowser Client=\"JellyfinClient\"", header);
+        Assert.Contains("MediaBrowser Client=\"CStream\"", header);
         Assert.Contains("DeviceId=\"dev-99\"", header);
         Assert.Contains("Token=\"secret-token\"", header);
     }

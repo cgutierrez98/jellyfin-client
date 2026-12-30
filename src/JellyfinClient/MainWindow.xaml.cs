@@ -3166,6 +3166,7 @@ public partial class MainWindow : Window
 
     private void SleepTimerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!IsLoaded) return;
         if (SleepTimerCombo?.SelectedItem is ComboBoxItem cbi && int.TryParse(cbi.Tag?.ToString(), out var minutes))
         {
             SetSleepTimerMinutes(minutes);
