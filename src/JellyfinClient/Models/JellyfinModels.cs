@@ -595,6 +595,7 @@ public sealed class MonitorOption
 {
     public int Index { get; set; } = -1;
     public string Label { get; set; } = "Automático (pantalla actual)";
+    public override string ToString() => Label;
 }
 
 public sealed class RemoteNowPlayingItem
