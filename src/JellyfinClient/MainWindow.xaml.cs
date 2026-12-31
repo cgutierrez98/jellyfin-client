@@ -122,6 +122,10 @@ public partial class MainWindow : Window
                     };
                 }
             }
+            else if (e.PropertyName == nameof(MainViewModel.PauseOnVideoClick) && _overlay is not null)
+            {
+                _overlay.PauseOnVideoClick = _vm.PauseOnVideoClick;
+            }
             else if (e.PropertyName == nameof(MainViewModel.MiniPlayerOpacity) && _overlay is not null && _isMiniPlayer)
             {
                 _overlay.Opacity = Math.Clamp(_vm.MiniPlayerOpacity, 0.4, 1.0);
@@ -835,7 +839,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _overlay = new PlayerOverlayWindow { Owner = this };
+        _overlay = new PlayerOverlayWindow { Owner = this, PauseOnVideoClick = _vm.PauseOnVideoClick };
         _overlay.BackRequested += async () => await StopPlaybackAndExitAsync();
         _overlay.MinimizeRequested += MinimizePlayer;
         _overlay.ExpandRequested += RestorePlayer;

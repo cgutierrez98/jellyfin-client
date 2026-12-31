@@ -184,7 +184,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid x:Name="RootGrid">
+    <Grid x:Name="RootGrid" Background="#01000000">
         <!-- Top gradient bar -->
         <Border x:Name="TopBar"
                 VerticalAlignment="Top"

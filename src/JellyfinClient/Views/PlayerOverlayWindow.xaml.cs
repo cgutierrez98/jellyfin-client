@@ -61,7 +61,8 @@ public partial class PlayerOverlayWindow : Window
     private int _lastTrickplayIndex = -1;
     private bool _isDraggingMini;
     private Point _miniDragStartScreen;
-    private DateTime _lastClickTime = DateTime.MinValue;
+    private readonly DispatcherTimer _singleClickTimer;
+    public bool PauseOnVideoClick { get; set; } = true;
 
     public event Action<double, double>? MiniDragRequested;
     public event Action? MiniDragEnded;
@@ -94,6 +95,16 @@ public partial class PlayerOverlayWindow : Window
     public PlayerOverlayWindow()
     {
         InitializeComponent();
+
+        _singleClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        _singleClickTimer.Tick += (_, _) =>
+        {
+            _singleClickTimer.Stop();
+            if (PauseOnVideoClick)
+            {
+                PlayPauseRequested?.Invoke();
+            }
+        };
 
         _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.0) };
         _hideTimer.Tick += (_, _) =>
@@ -798,20 +809,23 @@ public partial class PlayerOverlayWindow : Window
 
     private void Overlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (ReferenceEquals(e.OriginalSource, RootGrid))
+        if (!ReferenceEquals(e.OriginalSource, RootGrid))
         {
-            HidePopups();
-            var now = DateTime.UtcNow;
-            if ((now - _lastClickTime).TotalMilliseconds < 320)
-            {
-                FullscreenToggleRequested?.Invoke();
-                _lastClickTime = DateTime.MinValue;
-            }
-            else
-            {
-                _lastClickTime = now;
-                PlayPauseRequested?.Invoke();
-            }
+            return;
+        }
+
+        HidePopups();
+        if (e.ClickCount >= 2)
+        {
+            _singleClickTimer.Stop();
+            FullscreenToggleRequested?.Invoke();
+            return;
+        }
+
+        if (PauseOnVideoClick)
+        {
+            _singleClickTimer.Stop();
+            _singleClickTimer.Start();
         }
     }
 

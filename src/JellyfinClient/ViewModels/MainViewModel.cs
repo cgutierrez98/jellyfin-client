@@ -37,6 +37,7 @@ public sealed partial class MainViewModel : ObservableObject
             : Session.ServerUrl;
         AutoPlayNext = Session.AutoPlayNext;
         AutoSkipIntro = Session.AutoSkipIntro;
+        PauseOnVideoClick = Session.PauseOnVideoClick;
         SelectedQualityMbps = Session.MaxStreamingBitrateMbps;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
@@ -314,6 +315,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isMpvFound;
     [ObservableProperty] private bool _autoPlayNext = true;
     [ObservableProperty] private bool _autoSkipIntro;
+    [ObservableProperty] private bool _pauseOnVideoClick = true;
+    [ObservableProperty] private string _settingsSection = "Player";
 
     partial void OnSelectedQualityMbpsChanged(int value)
     {
@@ -1815,6 +1818,7 @@ public sealed partial class MainViewModel : ObservableObject
         CacheSummaryText = ImageCacheService.GetCacheSummary();
         AutoPlayNext = Session.AutoPlayNext;
         AutoSkipIntro = Session.AutoSkipIntro;
+        PauseOnVideoClick = Session.PauseOnVideoClick;
         SelectedQualityMbps = Session.MaxStreamingBitrateMbps;
         PreferredAudioLangInput = Session.PreferredAudioLang ?? string.Empty;
         PreferredSubLangInput = Session.PreferredSubLang ?? string.Empty;
@@ -1864,11 +1868,30 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void SelectSettingsSection(string? section)
+    {
+        if (!string.IsNullOrWhiteSpace(section))
+        {
+            SettingsSection = section;
+        }
+    }
+
+    partial void OnPauseOnVideoClickChanged(bool value)
+    {
+        if (Session.PauseOnVideoClick != value)
+        {
+            Session.PauseOnVideoClick = value;
+            _sessionStore.Save(Session);
+        }
+    }
+
+    [RelayCommand]
     public void SaveSettings()
     {
         Session.MaxStreamingBitrateMbps = SelectedQualityMbps;
         Session.AutoPlayNext = AutoPlayNext;
         Session.AutoSkipIntro = AutoSkipIntro;
+        Session.PauseOnVideoClick = PauseOnVideoClick;
         Session.PreferredAudioLang = string.IsNullOrWhiteSpace(PreferredAudioLangInput)
             ? null
             : PreferredAudioLangInput.Trim().ToLowerInvariant();
