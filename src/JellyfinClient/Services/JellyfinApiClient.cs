@@ -821,17 +821,22 @@ public sealed class JellyfinApiClient : IDisposable
         using var _ = await _http.PostAsync(url, null, ct);
     }
 
-    public async Task<(int Movies, int Episodes, double TotalHours)> GetWatchStatsAsync(CancellationToken ct = default)
+    public async Task<(int Movies, int Episodes, int Favorites, double TotalHours)> GetWatchStatsAsync(CancellationToken ct = default)
     {
         EnsureAuthenticated();
-        var url =
+        var playedUrl =
             $"{_serverUrl}/Users/{_userId}/Items?Filters=IsPlayed&IncludeItemTypes=Movie,Episode&Recursive=true&Fields=RunTimeTicks&Limit=1000";
-        var result = await GetJsonSafeAsync<ItemsResponse>(url, ct);
-        var items = result?.Items ?? new List<BaseItemDto>();
+        var favUrl =
+            $"{_serverUrl}/Users/{_userId}/Items?Filters=IsFavorite&IncludeItemTypes=Movie,Series&Recursive=true&Limit=1";
+        var playedTask = GetJsonSafeAsync<ItemsResponse>(playedUrl, ct);
+        var favTask = GetJsonSafeAsync<ItemsResponse>(favUrl, ct);
+        await Task.WhenAll(playedTask, favTask).ConfigureAwait(false);
+        var items = playedTask.Result?.Items ?? new List<BaseItemDto>();
         var movies = items.Count(i => i.IsMovie);
         var episodes = items.Count(i => i.IsEpisode);
+        var favorites = favTask.Result?.TotalRecordCount ?? favTask.Result?.Items?.Count ?? 0;
         var ticks = items.Sum(i => i.RunTimeTicks ?? 0);
-        return (movies, episodes, TimeSpan.FromTicks(ticks).TotalHours);
+        return (movies, episodes, favorites, TimeSpan.FromTicks(ticks).TotalHours);
     }
 
     public async Task MarkFavoriteAsync(string itemId, CancellationToken ct = default)
@@ -981,6 +986,30 @@ public sealed class JellyfinApiClient : IDisposable
         return (list ?? new List<RemoteSessionInfo>())
             .Where(s => !string.IsNullOrWhiteSpace(s.Id) && !string.Equals(s.DeviceId, _deviceId, StringComparison.OrdinalIgnoreCase))
             .ToList();
+    }
+
+    public async Task<List<RemoteSessionInfo>> GetAllSessionsAsync(CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var list = await GetJsonSafeAsync<List<RemoteSessionInfo>>($"{_serverUrl}/Sessions", ct).ConfigureAwait(false);
+        var result = (list ?? new List<RemoteSessionInfo>())
+            .Where(s => !string.IsNullOrWhiteSpace(s.Id) || !string.IsNullOrWhiteSpace(s.DeviceId))
+            .ToList();
+        foreach (var s in result)
+        {
+            s.IsCurrentDevice = !string.IsNullOrWhiteSpace(_deviceId) &&
+                string.Equals(s.DeviceId, _deviceId, StringComparison.OrdinalIgnoreCase);
+        }
+        return result;
+    }
+
+    public async Task<bool> DeleteDeviceAsync(string deviceId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        var url = $"{_serverUrl}/Devices?id={Uri.EscapeDataString(deviceId)}";
+        using var response = await _http.DeleteAsync(url, ct).ConfigureAwait(false);
+        return response.IsSuccessStatusCode;
     }
 
     public async Task<bool> SendPlaystateCommandAsync(string sessionId, string command, CancellationToken ct = default)

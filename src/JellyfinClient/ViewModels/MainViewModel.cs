@@ -98,6 +98,7 @@ public sealed partial class MainViewModel : ObservableObject
     public RangeObservableCollection<BaseItemDto> SimilarItems { get; } = new();
     public RangeObservableCollection<BaseItemDto> PlaybackQueue { get; } = new();
     public RangeObservableCollection<SavedAccount> SavedAccounts { get; } = new();
+    public RangeObservableCollection<RemoteSessionInfo> ConnectedDevices { get; } = new();
     public RangeObservableCollection<HomeShelfConfig> HomeShelfConfigs { get; } = new();
     public RangeObservableCollection<SavedSmartView> SavedSmartViews { get; } = new();
     public RangeObservableCollection<BaseItemDto> MarathonPlan { get; } = new();
@@ -215,6 +216,12 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _canUndoRemove;
     [ObservableProperty] private string _cacheSummaryText = string.Empty;
     [ObservableProperty] private string _watchStatsSummary = "Cargando estadísticas...";
+    [ObservableProperty] private string _statsMoviesText = "0";
+    [ObservableProperty] private string _statsEpisodesText = "0";
+    [ObservableProperty] private string _statsFavoritesText = "0";
+    [ObservableProperty] private string _statsOfflineText = "0 MB";
+    [ObservableProperty] private string _connectedDevicesStatus = "Pulsa Actualizar para ver sesiones activas.";
+    [ObservableProperty] private bool _hasConnectedDevices;
     [ObservableProperty] private string _mpvVersionText = string.Empty;
     [ObservableProperty] private bool _isDownloading;
     [ObservableProperty] private string _downloadProgressText = string.Empty;
@@ -1836,20 +1843,77 @@ public sealed partial class MainViewModel : ObservableObject
         LoadAdvancedSettingsFromSession();
         RefreshSavedAccounts();
         _ = LoadWatchStatsAsync();
+        _ = RefreshConnectedDevicesAsync();
         NavigateTo("Settings");
+    }
+
+    [RelayCommand]
+    public async Task RefreshConnectedDevicesAsync()
+    {
+        if (!IsAuthenticated) return;
+        try
+        {
+            ConnectedDevicesStatus = "Cargando dispositivos...";
+            var list = await _api.GetAllSessionsAsync();
+            ConnectedDevices.ReplaceAll(list);
+            HasConnectedDevices = list.Count > 0;
+            ConnectedDevicesStatus = list.Count == 0
+                ? "Sin sesiones activas en Jellyfin."
+                : $"{list.Count} dispositivo(s) conectado(s).";
+        }
+        catch
+        {
+            ConnectedDevicesStatus = "No se pudieron cargar los dispositivos.";
+        }
+    }
+
+    [RelayCommand]
+    public async Task DisconnectDeviceAsync(RemoteSessionInfo? device)
+    {
+        if (device is null || string.IsNullOrWhiteSpace(device.DeviceId) || device.IsCurrentDevice) return;
+        try
+        {
+            var ok = await _api.DeleteDeviceAsync(device.DeviceId);
+            if (ok)
+            {
+                ConnectedDevices.Remove(device);
+                HasConnectedDevices = ConnectedDevices.Count > 0;
+                ConnectedDevicesStatus = $"Dispositivo desconectado: {device.DisplayTitle}";
+            }
+            else
+            {
+                ConnectedDevicesStatus = "No se pudo desconectar (requiere permisos de administrador).";
+            }
+        }
+        catch
+        {
+            ConnectedDevicesStatus = "Error al desconectar el dispositivo.";
+        }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "0 MB";
+        var gb = bytes / (1024.0 * 1024.0 * 1024.0);
+        return gb >= 1 ? $"{gb:0.00} GB" : $"{bytes / (1024.0 * 1024.0):0.0} MB";
     }
 
     private async Task LoadWatchStatsAsync()
     {
         if (!IsAuthenticated) return;
+        var offlineBytes = DownloadedItems.Sum(d => d.FileSizeBytes);
+        StatsOfflineText = FormatBytes(offlineBytes);
         if (_watchStatsFetchedAtUtc != default && DateTime.UtcNow - _watchStatsFetchedAtUtc < TimeSpan.FromMinutes(5))
         {
             return;
         }
         try
         {
-            var (movies, episodes, hours) = await _api.GetWatchStatsAsync();
-            WatchStatsSummary = $"{movies} películas vistas · {episodes} episodios vistos · {hours:0.0} h totales";
+            var (movies, episodes, favorites, hours) = await _api.GetWatchStatsAsync();
+            StatsMoviesText = movies.ToString();
+            StatsEpisodesText = episodes.ToString();
+            StatsFavoritesText = favorites.ToString();
+            WatchStatsSummary = $"{movies} películas vistas · {episodes} episodios vistos · {favorites} favoritos · {hours:0.0} h totales";
             _watchStatsFetchedAtUtc = DateTime.UtcNow;
         }
         catch

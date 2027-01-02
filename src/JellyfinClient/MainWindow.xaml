@@ -2561,10 +2561,77 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="22" Margin="0,0,0,16">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="Actualizar"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Padding="12,5"
+                                                        FontSize="11.5"
+                                                        Command="{Binding RefreshConnectedDevicesCommand}"/>
+                                                <StackPanel>
+                                                    <TextBlock Text="Dispositivos conectados" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Text="{Binding ConnectedDevicesStatus}" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <ItemsControl ItemsSource="{Binding ConnectedDevices}" Margin="0,6,0,0"
+                                                          Visibility="{Binding HasConnectedDevices, Converter={StaticResource BoolToVis}}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{DynamicResource BgElevated}" CornerRadius="8" Padding="12,9" Margin="0,0,0,6">
+                                                            <DockPanel>
+                                                                <Button DockPanel.Dock="Right"
+                                                                        Content="Desconectar"
+                                                                        Style="{StaticResource SecondaryButton}"
+                                                                        Padding="10,4"
+                                                                        FontSize="11.5"
+                                                                        VerticalAlignment="Center"
+                                                                        Visibility="{Binding CanDisconnect, Converter={StaticResource BoolToVis}}"
+                                                                        Command="{Binding DataContext.DisconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"/>
+                                                                <StackPanel VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding DisplayTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding DisplaySubtitle}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+
                                     <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="22">
                                         <StackPanel>
-                                            <TextBlock Text="Estadísticas de visionado" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                                            <TextBlock Text="{Binding WatchStatsSummary}" FontSize="13" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Text="CStream Stats" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10"/>
+                                            <UniformGrid Columns="4" Margin="0,0,0,10">
+                                                <Border Background="{DynamicResource BgElevated}" CornerRadius="10" Padding="12,10" Margin="0,0,8,0">
+                                                    <StackPanel HorizontalAlignment="Center">
+                                                        <TextBlock Text="{Binding StatsMoviesText}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
+                                                        <TextBlock Text="Películas" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Background="{DynamicResource BgElevated}" CornerRadius="10" Padding="12,10" Margin="0,0,8,0">
+                                                    <StackPanel HorizontalAlignment="Center">
+                                                        <TextBlock Text="{Binding StatsEpisodesText}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
+                                                        <TextBlock Text="Episodios" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Background="{DynamicResource BgElevated}" CornerRadius="10" Padding="12,10" Margin="0,0,8,0">
+                                                    <StackPanel HorizontalAlignment="Center">
+                                                        <TextBlock Text="{Binding StatsFavoritesText}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
+                                                        <TextBlock Text="Favoritos" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Background="{DynamicResource BgElevated}" CornerRadius="10" Padding="12,10">
+                                                    <StackPanel HorizontalAlignment="Center">
+                                                        <TextBlock Text="{Binding StatsOfflineText}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
+                                                        <TextBlock Text="Offline" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </UniformGrid>
+                                            <TextBlock Text="{Binding WatchStatsSummary}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}"/>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>

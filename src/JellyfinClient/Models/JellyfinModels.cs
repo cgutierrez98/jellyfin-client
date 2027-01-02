@@ -621,6 +621,46 @@ public sealed class RemoteSessionInfo
     public bool SupportsRemoteControl { get; set; }
     public RemoteNowPlayingItem? NowPlayingItem { get; set; }
     public RemotePlayState? PlayState { get; set; }
+    public string LastActivityDate { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsCurrentDevice { get; set; }
+
+    [JsonIgnore]
+    public bool CanDisconnect => !IsCurrentDevice && !string.IsNullOrWhiteSpace(DeviceId);
+
+    [JsonIgnore]
+    public string DisplayTitle
+    {
+        get
+        {
+            var label = string.Join(" • ", new[] { DeviceName, Client }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            if (string.IsNullOrWhiteSpace(label)) label = string.IsNullOrWhiteSpace(DeviceId) ? Id : DeviceId;
+            return IsCurrentDevice ? $"{label} (este)" : label;
+        }
+    }
+
+    [JsonIgnore]
+    public string DisplaySubtitle
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(UserName)) parts.Add(UserName);
+            if (!string.IsNullOrWhiteSpace(LastActivityDate))
+            {
+                var shortDate = LastActivityDate.Length >= 16
+                    ? LastActivityDate.Substring(0, 16).Replace('T', ' ')
+                    : LastActivityDate;
+                parts.Add(shortDate);
+            }
+            if (!string.IsNullOrWhiteSpace(NowPlayingItem?.Name))
+            {
+                parts.Add($"Viendo: {NowPlayingItem.Name}");
+            }
+            return string.Join(" • ", parts);
+        }
+    }
 }
 
 public sealed class RemoteSubtitleInfo
